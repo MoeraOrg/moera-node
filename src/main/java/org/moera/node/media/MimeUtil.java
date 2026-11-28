@@ -4,6 +4,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import okhttp3.MediaType;
 import org.apache.tika.mime.MimeTypeException;
 import org.apache.tika.mime.MimeTypes;
 import org.springframework.util.ObjectUtils;
@@ -90,6 +91,18 @@ public class MimeUtil {
 
     public static String fileName(String name, String mimeType) {
         return name + "." + extension(mimeType);
+    }
+
+    public static boolean isText(MediaType mediaType) {
+        return mediaType != null && mediaType.type().equals("text");
+    }
+
+    public static boolean isXml(MediaType mediaType) {
+        if (mediaType == null) {
+            return false;
+        }
+        String subtype = mediaType.subtype();
+        return subtype.equals("xml") || subtype.startsWith("xml-") || subtype.endsWith("+xml");
     }
 
     public static boolean isSupportedImage(String mimeType) {

@@ -21,9 +21,12 @@ RSS/sitemap controllers expose public output, while jobs/receptors maintain pagi
 Moera Search instead consumes [peer notifications](federation.md#search-subscribers) and owns an external index.
 
 The [text package](../../src/main/java/org/moera/node/text) converts bodies, sanitizes presentation, derives headings,
-and extracts references. `LinkPreviewController` synchronously fetches metadata, directly or through linkpreview.net,
-and owns preview media. Previews embedded in `Body` participate in its signature: producers use stable media references
-there, leaving expiring URLs for response/rendering conversion. Editor-side preview production belongs to the client.
+and extracts references. [LinkPreviewController](../../src/main/java/org/moera/node/rest/LinkPreviewController.java)
+fetches metadata directly or through linkpreview.net and owns preview media. Direct page parsing stops after the head
+with a bounded input stream. Page and image requests connect only to public addresses in every profile, including
+after redirects. A failed image download leaves the metadata available.
+Previews embedded in `Body` participate in its signature. Producers use stable media references there and resolve
+expiring URLs when rendering or responding. Editor-side preview production belongs to the client.
 
 ## Adapters
 

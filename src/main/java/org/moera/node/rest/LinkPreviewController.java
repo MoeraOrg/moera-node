@@ -1,34 +1,47 @@
 package org.moera.node.rest;
 
+import java.io.BufferedInputStream;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.net.URI;
-import java.time.Duration;
+import java.nio.charset.Charset;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.util.List;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
 
+import org.apache.commons.io.ByteOrderMark;
+import org.apache.commons.io.input.BOMInputStream;
+import org.apache.commons.io.input.BoundedInputStream;
 import org.jsoup.Jsoup;
-import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
+import org.jsoup.parser.Parser;
+import org.jsoup.parser.StreamParser;
 import org.jsoup.select.Elements;
+import org.moera.lib.http.Header;
+import org.moera.lib.http.OkHttpTransport;
+import org.moera.lib.http.Response;
 import org.moera.lib.node.types.LinkPreviewInfo;
 import org.moera.lib.node.types.Scope;
 import org.moera.lib.util.LogUtil;
 import org.moera.node.auth.Admin;
 import org.moera.node.config.Config;
-import org.moera.node.media.DirectServeOperations;
 import org.moera.node.global.ApiController;
 import org.moera.node.global.RequestContext;
 import org.moera.node.linkpreviewnet.LinkPreviewNet;
 import org.moera.node.linkpreviewnet.LinkPreviewNetException;
 import org.moera.node.linkpreviewnet.LinkPreviewNetInfo;
-import org.moera.node.media.grant.MediaGrantGenerator;
+import org.moera.node.media.DirectServeOperations;
 import org.moera.node.media.MediaManager;
+import org.moera.node.media.MimeUtil;
+import org.moera.node.media.grant.MediaGrantGenerator;
 import org.moera.node.model.ObjectNotFoundFailure;
 import org.moera.node.model.OperationFailure;
 import org.moera.node.model.PrivateMediaFileInfoUtil;
@@ -36,6 +49,8 @@ import org.moera.node.util.UriUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.util.ObjectUtils;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -47,7 +62,10 @@ public class LinkPreviewController {
 
     private static final Logger log = LoggerFactory.getLogger(LinkPreviewController.class);
 
-    private static final Duration REQUEST_TIMEOUT = Duration.ofMinutes(1);
+    private static final int MAX_DOCUMENT_SIZE = 2 * 1024 * 1024;
+    private static final int CHARSET_SAMPLE_SIZE = 5 * 1024;
+
+    private final OkHttpTransport transport = new OkHttpTransport();
 
     @Inject
     private Config config;
@@ -95,18 +113,59 @@ public class LinkPreviewController {
         return linkPreview.info();
     }
 
-    private Document fetchDocument(String url) throws IOException {
-        return Jsoup.connect(url)
-            .header(HttpHeaders.USER_AGENT, config.getUserAgent("link preview"))
-            .followRedirects(true)
-            .timeout((int) REQUEST_TIMEOUT.toMillis())
+    private Response fetch(String url, String userAgent) throws IOException {
+        return transport.call(url, "GET", List.of(Header.of(HttpHeaders.USER_AGENT, userAgent)), null, null, null);
+    }
+
+    private Element fetchHead(String url) throws IOException {
+        try (var response = fetch(url, config.getUserAgent("link preview"))) {
+            var body = response.bodyStream();
+            if (response.code() < 200 || response.code() >= 400 || body == null) {
+                throw new IOException("Invalid link preview response");
+            }
+
+            String contentType = response.contentType();
+            var mediaType = contentType != null ? okhttp3.MediaType.parse(contentType) : null;
+            boolean xml = MimeUtil.isXml(mediaType);
+            if (contentType != null && !MimeUtil.isText(mediaType) && !xml) {
+                throw new IOException("Unsupported link preview content type");
+            }
+
+            Charset charset = mediaType != null ? mediaType.charset() : null;
+            return parseHead(body, charset, url, xml ? Parser.xmlParser() : Parser.htmlParser());
+        }
+    }
+
+    static Element parseHead(InputStream body, Charset charset, String url, Parser parser) throws IOException {
+        var bounded = BoundedInputStream.builder().setInputStream(body).setMaxCount(MAX_DOCUMENT_SIZE).get();
+        var bomStream = BOMInputStream.builder()
+            .setInputStream(bounded)
+            .setByteOrderMarks(
+                ByteOrderMark.UTF_8,
+                ByteOrderMark.UTF_16LE,
+                ByteOrderMark.UTF_16BE,
+                ByteOrderMark.UTF_32LE,
+                ByteOrderMark.UTF_32BE
+            )
             .get();
+        try (var stream = new BufferedInputStream(bomStream); var streamParser = new StreamParser(parser)) {
+            if (bomStream.hasBOM()) {
+                charset = Charset.forName(bomStream.getBOMCharsetName());
+            } else if (charset == null) {
+                stream.mark(CHARSET_SAMPLE_SIZE);
+                byte[] prefix = stream.readNBytes(CHARSET_SAMPLE_SIZE);
+                charset = Jsoup.parse(new ByteArrayInputStream(prefix), null, url, parser.newInstance()).charset();
+                stream.reset();
+            }
+            streamParser.parse(new InputStreamReader(stream, charset), url);
+            return streamParser.selectFirst("head");
+        }
     }
 
     private LinkPreview queryDirectly(String url) {
-        Document document;
+        Element head;
         try {
-            document = fetchDocument(url);
+            head = fetchHead(url);
         } catch (IOException e) {
             throw new ObjectNotFoundFailure("link-preview.resource-not-found");
         }
@@ -114,8 +173,11 @@ public class LinkPreviewController {
         LinkPreviewInfo linkPreviewInfo = new LinkPreviewInfo();
         linkPreviewInfo.setUrl(url);
         var linkPreview = new LinkPreview(linkPreviewInfo, null);
+        if (head == null) {
+            return linkPreview;
+        }
 
-        Elements elements = document.select("meta");
+        Elements elements = head.select("meta");
         for (Element element : elements) {
             String property = element.attr("property");
             if (ObjectUtils.isEmpty(property)) {
@@ -124,7 +186,7 @@ public class LinkPreviewController {
             linkPreview = analyzeMetaTag(linkPreview, property, element.attr("content"));
         }
         if (ObjectUtils.isEmpty(linkPreviewInfo.getTitle())) {
-            Elements titles = document.select("head title");
+            Elements titles = head.select("title");
             for (Element title : titles) {
                 linkPreviewInfo.setTitle(title.ownText());
             }
@@ -218,8 +280,22 @@ public class LinkPreviewController {
             return;
         }
 
-        try {
-            var mediaFileOwner = mediaManager.ownMedia(null, null, null, null, imageUrl, true, null);
+        try (var response = fetch(imageUrl, config.getUserAgent())) {
+            String contentType = response.contentType();
+            var body = response.bodyStream();
+            if (response.code() != HttpStatus.OK.value() || !MimeUtil.isSupportedImage(contentType) || body == null) {
+                return;
+            }
+            long contentLength = response.contentLength();
+            var mediaFileOwner = mediaManager.ownMedia(
+                MediaType.valueOf(contentType),
+                contentLength >= 0 ? contentLength : null,
+                UriUtil.fileName(imageUrl),
+                null,
+                null,
+                true,
+                body
+            );
             var image = PrivateMediaFileInfoUtil.build(
                 mediaFileOwner,
                 directServeOperations,
