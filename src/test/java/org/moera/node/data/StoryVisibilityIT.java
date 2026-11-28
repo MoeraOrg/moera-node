@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.moera.lib.node.types.StoryInfo;
 import org.moera.lib.node.types.StoryType;
 import org.moera.lib.node.types.principal.Principal;
@@ -193,6 +194,30 @@ class StoryVisibilityIT {
             );
             assertNotNull(storyController.get(second.getId().toString()));
             assertThrows(ObjectNotFoundFailure.class, () -> storyController.get(hidden.getId().toString()));
+        });
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void filteredPagesReturnEachStoryOnceInDescendingOrder(boolean newer) {
+        client(null, true, false, null);
+        transaction.executeWithoutResult(status -> {
+            status.setRollbackOnly();
+            for (int offset = 1; offset <= 7; offset++) {
+                StoryType type = offset >= 2 && offset <= 4 ? StoryType.POSTING_ADDED : StoryType.FRIEND_ADDED;
+                story(null, Feed.NEWS, type, "unset", newer ? offset : 8 - offset);
+            }
+            entityManager.flush();
+            entityManager.clear();
+
+            var slice = newer
+                ? feedController.getStories(Feed.NEWS, null, 0L, 4)
+                : feedController.getStories(Feed.NEWS, 8L, null, 4);
+
+            assertEquals(
+                newer ? List.of(7L, 6L, 5L, 1L) : List.of(7L, 3L, 2L, 1L),
+                slice.getStories().stream().map(StoryInfo::getMoment).toList()
+            );
         });
     }
 

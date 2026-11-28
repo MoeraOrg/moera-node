@@ -277,7 +277,7 @@ public class FeedController {
             } else {
                 sliceInfo.setAfter(slice.get(limit));
             }
-            fillSlice(sliceInfo, feedName);
+            sliceInfo.getStories().addAll(getSliceStories(feedName, sliceInfo.getAfter(), sliceBefore));
             sliceBefore = sliceInfo.getAfter();
         } while (sliceBefore > SafeInteger.MIN_VALUE && sliceInfo.getStories().size() < limit / 2);
         return sliceInfo;
@@ -297,7 +297,7 @@ public class FeedController {
             } else {
                 sliceInfo.setBefore(slice.get(limit - 1));
             }
-            fillSlice(sliceInfo, feedName);
+            sliceInfo.getStories().addAll(0, getSliceStories(feedName, sliceAfter, sliceInfo.getBefore()));
             sliceAfter = sliceInfo.getBefore();
         } while (sliceAfter < SafeInteger.MAX_VALUE && sliceInfo.getStories().size() < limit / 2);
         return sliceInfo;
@@ -317,7 +317,7 @@ public class FeedController {
             .fetch();
     }
 
-    private void fillSlice(FeedSliceInfo sliceInfo, String feedName) {
+    private List<StoryInfo> getSliceStories(String feedName, long after, long before) {
         QStory story = QStory.story;
         QEntry entry = QEntry.entry;
         QEntryRevision currentRevision = QEntryRevision.entryRevision;
@@ -332,7 +332,7 @@ public class FeedController {
             .leftJoin(entry.sources).fetchJoin()
             .leftJoin(entry.ownerAvatarMediaFile).fetchJoin()
             .leftJoin(entry.blockedInstants).fetchJoin()
-            .where(storyFilter(requestContext.nodeId(), feedName, sliceInfo.getAfter(), sliceInfo.getBefore()))
+            .where(storyFilter(requestContext.nodeId(), feedName, after, before))
             .fetch();
 
         Set<UUID> postingIds = foundStories.stream()
@@ -379,29 +379,43 @@ public class FeedController {
             String clientName = requestContext.getClientName(Scope.IDENTIFY);
             if (!ObjectUtils.isEmpty(clientName)) {
                 fillReactions(
-                    sliceInfo, feedName, postingMap, clientName, requestContext.hasClientScope(Scope.VIEW_CONTENT)
+                    feedName,
+                    after,
+                    before,
+                    postingMap,
+                    clientName,
+                    requestContext.hasClientScope(Scope.VIEW_CONTENT)
                 );
                 fillBlocked(clientName, postingMap);
             }
         } else {
             fillReactions(
-                sliceInfo, feedName, postingMap, requestContext.nodeName(), requestContext.isAdmin(Scope.VIEW_CONTENT)
+                feedName,
+                after,
+                before,
+                postingMap,
+                requestContext.nodeName(),
+                requestContext.isAdmin(Scope.VIEW_CONTENT)
             );
             fillOwnInfo(stories, postingMap);
         }
 
         sheriffUserListOperations.fillSheriffListMarks(feedName, stories);
 
-        sliceInfo.getStories().addAll(stories);
+        return stories;
     }
 
     private void fillReactions(
-        FeedSliceInfo sliceInfo, String feedName, Map<String, PostingInfo> postingMap, String clientName,
+        String feedName,
+        long after,
+        long before,
+        Map<String, PostingInfo> postingMap,
+        String clientName,
         boolean viewContent
     ) {
         reactionRepository
             .findByStoriesInRangeAndOwner(
-                requestContext.nodeId(), feedName, sliceInfo.getAfter(), sliceInfo.getBefore(), clientName
+                requestContext.nodeId(), feedName, after, before, clientName
             )
             .stream()
             .filter(r -> r.getViewE().isPublic() || viewContent)
