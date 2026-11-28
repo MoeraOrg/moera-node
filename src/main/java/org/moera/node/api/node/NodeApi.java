@@ -29,7 +29,7 @@ public class NodeApi {
         if (nodeUri == null) {
             throw new MoeraNodeUnknownNameException(remoteNodeName);
         }
-        MoeraNode node = new MoeraNode(new OkHttpTransport(), nodeUri);
+        MoeraNode node = new MoeraNode(new OkHttpTransport(config.getDebug().isAllowLocalNodes()), nodeUri);
         node.userAgent(config.getUserAgent());
         return node;
     }

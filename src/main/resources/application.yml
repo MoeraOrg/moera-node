@@ -56,4 +56,5 @@ node:
   index-now:
     endpoint: https://api.indexnow.org/indexnow
   debug:
+    allow-local-nodes: false
     mock-network-latency: false

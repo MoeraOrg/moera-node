@@ -6,9 +6,11 @@
 
 `NamingClient`/`NamingCache` resolve registered names to location and signing information.
 [NodeApi](../../src/main/java/org/moera/node/api/node/NodeApi.java) constructs the remote moeralib client, optionally
-with a carte. A downloaded copy is not independently verified merely because it was fetched: separate verification
-workflows validate versioned fingerprints and may require the key valid at the object's timestamp. Incoming packets
-use the sender's current naming record. Signed-field changes must preserve fingerprint-version compatibility.
+with a carte. The client's HTTP transport connects directly to public addresses and checks redirect destinations as
+well. For local development, `node.debug.allow-local-nodes: true` permits connections to non-public addresses.
+Separate verification workflows validate downloaded objects using versioned fingerprints and may require the key valid
+at the object's timestamp. Incoming packets use the sender's current naming record. Signed-field changes must preserve
+fingerprint-version compatibility.
 
 ## Notifications
 

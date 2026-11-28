@@ -2,9 +2,18 @@ package org.moera.node.config;
 
 public class DebugConfig {
 
+    private boolean allowLocalNodes = false;
     private boolean mockNetworkLatency = false;
     private boolean logSlowRequests = false;
     private long slowRequestDuration = 500;
+
+    public boolean isAllowLocalNodes() {
+        return allowLocalNodes;
+    }
+
+    public void setAllowLocalNodes(boolean allowLocalNodes) {
+        this.allowLocalNodes = allowLocalNodes;
+    }
 
     public boolean isMockNetworkLatency() {
         return mockNetworkLatency;
