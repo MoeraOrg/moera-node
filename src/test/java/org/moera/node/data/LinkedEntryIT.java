@@ -26,10 +26,10 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.function.Executable;
 import org.mockito.ArgumentCaptor;
-import org.moera.lib.node.types.FeedSliceInfo;
 import org.moera.lib.node.types.PostingInfo;
 import org.moera.lib.node.types.Scope;
 import org.moera.lib.node.types.SharingType;
+import org.moera.lib.node.types.StoryInfo;
 import org.moera.lib.node.types.StoryType;
 import org.moera.lib.node.types.principal.AccessCheckers;
 import org.moera.lib.node.types.principal.Principal;
@@ -1458,17 +1458,15 @@ class LinkedEntryIT {
             ReflectionTestUtils.setField(
                 controller, "sheriffUserListOperations", mock(SheriffUserListOperations.class)
             );
-            FeedSliceInfo slice = new FeedSliceInfo();
-            slice.setAfter(0L);
-            slice.setBefore((long) count);
-            slice.setStories(new ArrayList<>());
             var statistics = factory.unwrap(SessionFactory.class).getStatistics();
             statistics.clear();
 
-            ReflectionTestUtils.invokeMethod(controller, "fillSlice", slice, Feed.TIMELINE);
+            List<StoryInfo> stories = ReflectionTestUtils.invokeMethod(
+                controller, "getSliceStories", Feed.TIMELINE, 0L, (long) count
+            );
 
-            assertEquals(count, slice.getStories().size());
-            slice.getStories().forEach(story -> {
+            assertEquals(count, stories.size());
+            stories.forEach(story -> {
                 assertEquals(1, story.getPosting().getLinkedPostings().size());
                 var target = story.getPosting().getLinkedPostings().getFirst();
                 assertEquals(1, target.getSources().size());
