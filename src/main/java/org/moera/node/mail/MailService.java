@@ -196,7 +196,7 @@ public class MailService {
             return DEFAULT_LANGUAGE;
         }
         return switch (language) {
-            case "en", "pl", "ru", "uk" -> language;
+            case "en", "he", "pl", "ru", "uk" -> language;
             default -> DEFAULT_LANGUAGE;
         };
     }

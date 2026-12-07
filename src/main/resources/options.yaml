@@ -760,7 +760,7 @@
   modifiers:
     format: select
     items:
-      - title: Off
+      - title: "Off"
         value: none
       - title: Much less
         value: much-less
@@ -798,6 +798,8 @@
     items:
       - title: English
         value: en
+      - title: עברית
+        value: he
       - title: Polski
         value: pl
       - title: Русский

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html>
+<html{{#if lang}} lang="{{lang}}"{{/if}}{{#if dir}} dir="{{dir}}"{{/if}}>
     <head>
         <style>
             .container {
@@ -67,7 +67,7 @@
     </head>
     <body>
         <div class="container">
-            <div class="content">
+            <div class="content"{{#if dir}} dir="{{dir}}"{{/if}}>
                 <div class="logo">
                     <a href="https://moera.page/@/~/"><img src="cid:logo.png" alt="Moera" width="65" height="35"></a>
                 </div>
