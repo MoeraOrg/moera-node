@@ -152,7 +152,8 @@ public class PushController {
 
             for (String domainName : domains.getWarmDomainNames()) {
                 UUID nodeId = domains.getDomainNodeId(domainName);
-                Duration ttl = domains.getDomainOptions(domainName).getDuration("push.client.lifetime").getDuration();
+                Duration ttl = domains.getDomainOptionsOrDefault(domainName)
+                    .getDuration("push.client.lifetime").getDuration();
                 Timestamp lastSeenAt = Timestamp.from(Instant.now().minus(ttl));
                 Collection<PushClient> clients = pushClientRepository.findInactive(nodeId, lastSeenAt);
                 for (PushClient client : clients) {

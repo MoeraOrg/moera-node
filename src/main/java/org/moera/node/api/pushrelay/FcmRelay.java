@@ -25,6 +25,7 @@ import org.moera.lib.util.LogUtil;
 import org.moera.node.config.Config;
 import org.moera.node.data.Feed;
 import org.moera.node.domain.Domains;
+import org.moera.node.option.Options;
 import org.moera.node.util.Util;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -67,7 +68,11 @@ public class FcmRelay {
     }
 
     private void deliver(UUID nodeId, PushContent content) throws InterruptedException {
-        String nodeName = domains.getDomainOptions(nodeId).nodeName();
+        Options options = domains.getDomainOptions(nodeId);
+        if (options == null) {
+            return;
+        }
+        String nodeName = options.nodeName();
         log.info(
             "Sending {} to the FCM relay to the clients of node {} ({})",
             LogUtil.format(content.getType().getValue()), LogUtil.format(nodeId), LogUtil.format(nodeName)
@@ -79,7 +84,7 @@ public class FcmRelay {
                 log.info("Retries left: {}", retry);
             }
             long now = Instant.now().getEpochSecond();
-            byte[] signature = getSignature(nodeId, now);
+            byte[] signature = getSignature(options, now);
 
             try {
                 switch (content.getType()) {
@@ -109,8 +114,7 @@ public class FcmRelay {
                             retry = 3;
                         }
                     }
-                    case PushRelayError.NO_CLIENTS ->
-                        domains.getDomainOptions(nodeId).set("push-relay.fcm.active", false);
+                    case PushRelayError.NO_CLIENTS -> options.set("push-relay.fcm.active", false);
                 }
             } catch (Exception e) {
                 log.error("Error sending to the FCM relay: {}", e.getMessage());
@@ -129,8 +133,8 @@ public class FcmRelay {
         } while (retry > 0);
     }
 
-    private byte[] getSignature(UUID nodeId, long signedAt) {
-        ECPrivateKey signingKey = (ECPrivateKey) domains.getDomainOptions(nodeId).getPrivateKey("profile.signing-key");
+    private byte[] getSignature(Options options, long signedAt) {
+        ECPrivateKey signingKey = (ECPrivateKey) options.getPrivateKey("profile.signing-key");
         byte[] fingerprint = Fingerprints.pushRelayMessage(Util.toTimestamp(signedAt));
         return CryptoUtil.sign(fingerprint, signingKey);
     }
@@ -173,8 +177,8 @@ public class FcmRelay {
             return;
         }
 
-        boolean active = domains.getDomainOptions(nodeId).getBool("push-relay.fcm.active");
-        if (active) {
+        Options options = domains.getDomainOptions(nodeId);
+        if (options != null && options.getBool("push-relay.fcm.active")) {
             boolean success = queue.offer(new RelayPacket(nodeId, pushContent));
             if (!success) {
                 log.warn("Failed to send to node {}", LogUtil.format(nodeId));

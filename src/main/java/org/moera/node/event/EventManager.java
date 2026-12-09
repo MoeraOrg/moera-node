@@ -139,7 +139,7 @@ public class EventManager {
 
         EventSubscriber subscriber = new EventSubscriber();
         subscriber.setNodeId(nodeId);
-        subscriber.setOptions(domains.getDomainOptions(nodeId));
+        subscriber.setOptions(domains.getDomainOptionsOrDefault(nodeId));
         subscriber.setSessionId(accessor.getSessionId());
         subscriber.setAdminScope(adminScope);
         subscriber.setClientScope(clientScope);

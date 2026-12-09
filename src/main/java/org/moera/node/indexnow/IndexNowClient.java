@@ -164,7 +164,7 @@ public class IndexNowClient {
                         !entry.isOriginal()
                         || !entry.getViewE().isPublic()
                         || entry.getParent() != null && !entry.getParent().getViewE().isPublic()
-                        || !domains.getDomainOptions(nodeId).getBool("webui.allow-indexing")
+                        || !domains.getDomainOptionsOrDefault(nodeId).getBool("webui.allow-indexing")
                     ) {
                         extraIds.add(entry.getId());
                     } else {

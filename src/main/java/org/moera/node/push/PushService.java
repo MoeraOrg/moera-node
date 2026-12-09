@@ -98,11 +98,11 @@ public class PushService {
 
             for (String domainName : domains.getAllDomainNames()) {
                 UUID nodeId = domains.getDomainNodeId(domainName);
-                Duration ttl = domains.getDomainOptions(domainName)
-                        .getDuration("push.notification.lifetime").getDuration();
+                Duration ttl = domains.getDomainOptionsOrDefault(domainName)
+                    .getDuration("push.notification.lifetime").getDuration();
                 long lastMoment = Instant.now().minus(ttl).getEpochSecond() * 1000;
                 pushClientRepository.findAllByNodeId(nodeId)
-                        .forEach(client -> pushNotificationRepository.deleteTill(client.getId(), lastMoment));
+                    .forEach(client -> pushNotificationRepository.deleteTill(client.getId(), lastMoment));
             }
         }
     }

@@ -166,13 +166,12 @@ public class SettingsController {
     }
 
     @PutMapping
-    @Transactional
     public Result put(@RequestBody List<SettingInfo> settings) {
         log.info("PUT /settings");
 
         AtomicBoolean nodeChanged = new AtomicBoolean(false);
         AtomicBoolean clientChanged = new AtomicBoolean(false);
-        requestContext.getOptions().runInTransaction(options ->
+        requestContext.getOptions().runInWriteTransaction(tx, options ->
             settings.forEach(setting -> {
                 SettingDescriptor descriptor = optionsMetadata.getDescriptor(setting.getName());
                 if (descriptor == null) {

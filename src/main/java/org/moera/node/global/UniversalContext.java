@@ -79,7 +79,13 @@ public class UniversalContext {
     }
 
     public Options getOptions() {
-        return isBackground() ? domains.getDomainOptions(nodeId()) : requestContext.getOptions();
+        if (!isBackground()) {
+            return requestContext.getOptions();
+        }
+        UUID associatedNodeId = nodeId.get();
+        return associatedNodeId != null
+            ? domains.getDomainOptions(associatedNodeId)
+            : domains.getDomainOptions(Domains.DEFAULT_DOMAIN);
     }
 
     public String fullName() {

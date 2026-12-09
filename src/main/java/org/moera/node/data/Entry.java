@@ -582,7 +582,7 @@ public class Entry {
 
     public boolean isMessage() {
         return getCurrentRevision() != null
-                && BodyFormat.MESSAGE.getValue().equals(getCurrentRevision().getBodyFormat());
+            && BodyFormat.MESSAGE.getValue().equals(getCurrentRevision().getBodyFormat());
     }
 
     public String getCurrentReceiverRevisionId() {

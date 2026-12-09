@@ -193,28 +193,44 @@ public class Domains {
     }
 
     public UUID getDomainNodeId(String name) {
-        Options options;
-        lockRead();
-        try {
-            options = domainOptions.get(name);
-        } finally {
-            unlockRead();
-        }
+        Options options = getDomainOptions(name);
         return options != null ? options.nodeId() : null;
     }
 
-    public Options getDomainOptions(String name) {
+    public Options getDomainOptionsOrDefault(String name) {
         lockRead();
         try {
-            Options options = domainOptions.get(name);
-            return options != null ? options : domainOptions.get(DEFAULT_DOMAIN);
+            return domainOptions.getOrDefault(name, domainOptions.get(DEFAULT_DOMAIN));
         } finally {
             unlockRead();
         }
     }
 
+    public Options getDomainOptionsOrDefault(UUID nodeId) {
+        Options options = getDomainOptions(nodeId);
+        return options != null ? options : getDomainOptions(DEFAULT_DOMAIN);
+    }
+
+    /** Returns the options for the domain name, or {@code null} if it is unknown. */
+    public Options getDomainOptions(String name) {
+        lockRead();
+        try {
+            return domainOptions.get(name);
+        } finally {
+            unlockRead();
+        }
+    }
+
+    /** Returns the options for the given node ID, or {@code null} if no matching node is hosted. */
     public Options getDomainOptions(UUID nodeId) {
-        return getDomainOptions(getDomainName(nodeId));
+        lockRead();
+        try {
+            DomainInfo domain = domains.get(nodeId);
+            Options options = domain != null ? domainOptions.get(domain.getName()) : null;
+            return options != null && nodeId.equals(options.nodeId()) ? options : null;
+        } finally {
+            unlockRead();
+        }
     }
 
     public List<String> getAllDomainNames() {
@@ -245,7 +261,10 @@ public class Domains {
             return null;
         }
         return getAllDomainNames().stream()
-                .filter(name -> Objects.equals(getDomainOptions(name).nodeName(), nodeName))
+                .filter(name -> {
+                    Options options = getDomainOptions(name);
+                    return options != null && Objects.equals(options.nodeName(), nodeName);
+                })
                 .findFirst()
                 .orElse(null);
     }

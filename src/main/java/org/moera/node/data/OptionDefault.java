@@ -7,6 +7,8 @@ import jakarta.persistence.Table;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
+import org.moera.node.option.Options;
+
 @Entity
 @Table(name = "option_defaults")
 public class OptionDefault {
@@ -18,7 +20,7 @@ public class OptionDefault {
     @Size(max = 128)
     private String name;
 
-    @Size(max = 4096)
+    @Size(max = Options.MAX_VALUE_LENGTH)
     private String value;
 
     private Boolean privileged;

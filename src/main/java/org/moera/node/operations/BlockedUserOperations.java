@@ -266,9 +266,13 @@ public class BlockedUserOperations {
     }
 
     public void recalculateChecksums(UUID nodeId) {
+        var options = domains.getDomainOptions(nodeId);
+        if (options == null) {
+            return;
+        }
         int checksum = Arrays.hashCode(blockedUserRepository.findIdsByGlobalOperation(
                 nodeId, BlockedOperation.VISIBILITY).toArray(UUID[]::new));
-        domains.getDomainOptions(nodeId).set("blocked-users.visibility.checksum", checksum);
+        options.set("blocked-users.visibility.checksum", checksum);
     }
 
     @Scheduled(fixedDelayString = "PT1H")

@@ -404,7 +404,7 @@ public class StoryOperations {
                     nodeId, domainName, Feed.INSTANT, "instants.viewed.lifetime", storyRepository::findExpiredViewed,
                     true
                 );
-                boolean purgePinned = domains.getDomainOptions(nodeId).getBool("news.purge-pinned");
+                boolean purgePinned = domains.getDomainOptionsOrDefault(nodeId).getBool("news.purge-pinned");
                 purgeExpired(nodeId, domainName, Feed.NEWS, "news.lifetime", storyRepository::findExpired, purgePinned);
                 purgeExpired(
                     nodeId, domainName, Feed.NEWS, "recommendations.lifetime", storyRepository::findExpiredRecommended,
@@ -424,7 +424,7 @@ public class StoryOperations {
     private void purgeExpired(
         UUID nodeId, String domainName, String feedName, String optionName, ExpiredFinder finder, boolean purgePinned
     ) {
-        Duration lifetime = domains.getDomainOptions(domainName).getDuration(optionName).getDuration();
+        Duration lifetime = domains.getDomainOptionsOrDefault(domainName).getDuration(optionName).getDuration();
         Timestamp createdBefore = Timestamp.from(Instant.now().minus(lifetime));
         List<Liberin> liberins = new ArrayList<>();
         tx.executeWrite(() -> {

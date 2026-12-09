@@ -26,7 +26,7 @@ class NotificationSenderPoolTest {
         UUID nodeId = UUID.randomUUID();
         Domains domains = mock(Domains.class);
         Options options = mock(Options.class);
-        when(domains.getDomainOptions(nodeId)).thenReturn(options);
+        when(domains.getDomainOptionsOrDefault(nodeId)).thenReturn(options);
         when(options.nodeName()).thenReturn("publisher");
         GrantCache grants = mock(GrantCache.class);
         when(grants.get(nodeId, grantee)).thenReturn(Scope.VIEW_CONTENT.getMask());

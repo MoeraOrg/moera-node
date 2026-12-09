@@ -9,6 +9,7 @@ import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.locks.ReadWriteLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
@@ -25,11 +26,17 @@ import org.moera.node.option.exception.DeserializeOptionValueException;
 import org.moera.node.option.exception.TransactionAbsentException;
 import org.moera.node.option.type.OptionTypeBase;
 import org.moera.node.util.ExtendedDuration;
+import org.moera.node.util.Transaction;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.ObjectUtils;
 
 public class Options {
+
+    /** Maximum length of a serialized option value. */
+    public static final int MAX_VALUE_LENGTH = 4096;
 
     private static final Logger log = LoggerFactory.getLogger(Options.class);
 
@@ -166,6 +173,56 @@ public class Options {
             throw t;
         }
         commit();
+    }
+
+    public void runInWriteTransaction(Transaction tx, Consumer<Options> operation) {
+        if (
+            TransactionSynchronizationManager.isActualTransactionActive()
+            && TransactionSynchronizationManager.isSynchronizationActive()
+        ) {
+            runInCurrentWriteTransaction(operation);
+            return;
+        }
+
+        Integer initialDepth = transactionDepth.get();
+        try {
+            tx.executeWrite(() -> {
+                beginTransaction();
+                operation.accept(this);
+            });
+        } catch (Throwable t) {
+            if (!Objects.equals(initialDepth, transactionDepth.get())) {
+                rollback();
+            }
+            throw t;
+        }
+        commit();
+    }
+
+    private void runInCurrentWriteTransaction(Consumer<Options> operation) {
+        if (inTransaction()) {
+            runInTransaction(operation);
+            return;
+        }
+        beginTransaction();
+        try {
+            operation.accept(this);
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+
+                @Override
+                public void afterCompletion(int status) {
+                    if (status == STATUS_COMMITTED) {
+                        commit();
+                    } else {
+                        rollback();
+                    }
+                }
+
+            });
+        } catch (Throwable t) {
+            rollback();
+            throw t;
+        }
     }
 
     private Object transactionalGet(String name) {

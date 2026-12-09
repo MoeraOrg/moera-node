@@ -91,7 +91,7 @@ public class MailService {
             mail.setEmail(config.getMail().getRootAddress());
             mail.setLanguage(DEFAULT_LANGUAGE);
         } else {
-            String email = domains.getDomainOptions(nodeId).getString("profile.email");
+            String email = domains.getDomainOptionsOrDefault(nodeId).getString("profile.email");
             if (mail.verifiedAddressOnly()) {
                 boolean verified = verifiedEmailRepository.countByNodeIdAndEmail(nodeId, email) > 0;
                 if (!verified) {
@@ -100,7 +100,7 @@ public class MailService {
                 }
             }
             mail.setEmail(email);
-            String language = domains.getDomainOptions(nodeId).getString("email.language");
+            String language = domains.getDomainOptionsOrDefault(nodeId).getString("email.language");
             mail.setLanguage(normalizeLanguage(language));
         }
         try {

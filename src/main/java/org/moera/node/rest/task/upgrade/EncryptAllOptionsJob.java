@@ -57,6 +57,9 @@ public class EncryptAllOptionsJob extends Job<EncryptAllOptionsJob.Parameters, O
         for (DomainUpgrade upgrade : upgrades) {
             UUID nodeId = upgrade.getNodeId();
             Options options = domains.getDomainOptions(nodeId);
+            if (options == null) {
+                continue;
+            }
             optionsMetadata.getDescriptors().stream()
                 .filter(d -> Boolean.TRUE.equals(d.getEncrypted()))
                 .map(SettingDescriptor::getName)

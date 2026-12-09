@@ -209,6 +209,7 @@ public class TokenController {
                 .getAllDomainNames()
                 .stream()
                 .map(domains::getDomain)
+                .filter(Objects::nonNull)
                 .filter(
                     info -> Instant.ofEpochSecond(info.getCreatedAt())
                         .plus(365, ChronoUnit.DAYS)

@@ -23,6 +23,8 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -81,6 +83,23 @@ class UniversalContextTest {
         ));
         assertTrue(universalContext.isPrincipal(Principal.ADMIN, Scope.DELETE_OTHERS_CONTENT));
         assertFalse(universalContext.isPrincipal(Principal.ADMIN, Scope.DELETE_OWN_CONTENT));
+    }
+
+    @Test
+    void backgroundOptionsUseTheDefaultOnlyWithoutAnAssociatedNode() {
+        RequestContextHolder.resetRequestAttributes();
+        UUID nodeId = UUID.randomUUID();
+        Options defaultOptions = mock(Options.class);
+        Domains domains = mock(Domains.class);
+        when(domains.getDomainOptions(Domains.DEFAULT_DOMAIN)).thenReturn(defaultOptions);
+        when(domains.getDomainOptionsOrDefault(nodeId)).thenReturn(defaultOptions);
+        when(domains.getDomainEffectiveName(nodeId)).thenReturn(Domains.DEFAULT_DOMAIN);
+        ReflectionTestUtils.setField(universalContext, "domains", domains);
+
+        assertSame(defaultOptions, universalContext.getOptions());
+        universalContext.associate(nodeId);
+
+        assertNull(universalContext.getOptions());
     }
 
     @ParameterizedTest

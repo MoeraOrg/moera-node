@@ -76,13 +76,13 @@ public class ReminderOperations {
     }
 
     private void activateReminders(UUID nodeId) {
-        universalContext.associate(nodeId);
-
-        if (universalContext.getOptions() == null) {
+        var options = domains.getDomainOptions(nodeId);
+        if (options == null) {
             return;
         }
+        universalContext.associate(nodeId);
 
-        Timestamp lastInteraction = getLastInteraction();
+        Timestamp lastInteraction = options.getTimestamp("reminder.last-interaction");
         if (lastInteraction != null && lastInteraction.toInstant().isAfter(Instant.now().minus(REMINDERS_INTERVAL))) {
             return;
         }
@@ -154,22 +154,21 @@ public class ReminderOperations {
     }
 
     public void unpublishAndDelete(StoryType storyType) {
-        Collection<Story> stories = storyRepository.findByFeedAndType(universalContext.nodeId(), Feed.NEWS, storyType);
+        UUID nodeId = universalContext.nodeId();
+        Collection<Story> stories = storyRepository.findByFeedAndType(nodeId, Feed.NEWS, storyType);
         for (Story story : stories) {
             storyRepository.delete(story);
             universalContext.send(new StoryDeletedLiberin(story));
         }
-        reminderRepository.deleteByNodeIdAndStoryType(universalContext.nodeId(), storyType);
-
+        reminderRepository.deleteByNodeIdAndStoryType(nodeId, storyType);
         updateLastInteraction();
     }
 
-    private Timestamp getLastInteraction() {
-        return universalContext.getOptions().getTimestamp("reminder.last-interaction");
-    }
-
     private void updateLastInteraction() {
-        universalContext.getOptions().set("reminder.last-interaction", Util.now());
+        var options = domains.getDomainOptions(universalContext.nodeId());
+        if (options != null) {
+            options.set("reminder.last-interaction", Util.now());
+        }
     }
 
     @Scheduled(fixedDelayString = "PT6H")

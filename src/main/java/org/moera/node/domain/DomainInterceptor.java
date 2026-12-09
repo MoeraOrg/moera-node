@@ -11,6 +11,7 @@ import org.moera.node.config.MultiHost;
 import org.moera.node.global.PageNotFoundException;
 import org.moera.node.global.ProviderApi;
 import org.moera.node.global.RequestContext;
+import org.moera.node.option.Options;
 import org.moera.node.util.UriUtil;
 import org.slf4j.MDC;
 import org.springframework.stereotype.Component;
@@ -43,9 +44,11 @@ public class DomainInterceptor implements HandlerInterceptor {
         String host = uriComponents.getHost();
         host = host != null ? host.toLowerCase() : host;
 
-        if (host == null || domains.isDomainDefined(host) || config.getMulti() == MultiHost.NONE) {
+        boolean allowDefault = host == null || config.getMulti() == MultiHost.NONE;
+        Options options = allowDefault ? domains.getDomainOptionsOrDefault(host) : domains.getDomainOptions(host);
+        if (options != null) {
             MDC.put("domain", domains.getDomainEffectiveName(host));
-            requestContext.setOptions(domains.getDomainOptions(host));
+            requestContext.setOptions(options);
             requestContext.setSiteUrl(UriUtil.siteUrl(host, uriComponents.getPort()));
             return true;
         }

@@ -136,7 +136,7 @@ public class NotificationController {
     }
 
     private byte[] fetchSigningKey(String ownerName) {
-        String namingLocation = domains.getDomainOptions(requestContext.nodeId()).getString("naming.location");
+        String namingLocation = domains.getDomainOptionsOrDefault(requestContext.nodeId()).getString("naming.location");
         NodeName registeredName = NodeName.parse(ownerName);
         RegisteredNameInfo nameInfo =
             namingClient.getCurrent(registeredName.getName(), registeredName.getGeneration(), namingLocation);

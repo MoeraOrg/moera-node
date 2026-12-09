@@ -80,12 +80,12 @@ public class SearchEngineStatisticsOperations {
 
             for (String domainName : domains.getWarmDomainNames()) {
                 try {
-                    String ownerName = domains.getDomainOptions(domainName).nodeName();
-                    if (ObjectUtils.isEmpty(ownerName)) {
+                    var options = domains.getDomainOptions(domainName);
+                    if (options == null || ObjectUtils.isEmpty(options.nodeName())) {
                         continue;
                     }
 
-                    UUID nodeId = domains.getDomainNodeId(domainName);
+                    UUID nodeId = options.nodeId();
                     universalContext.associate(nodeId);
 
                     if (blockedInstantOperations.count(nodeId, StoryType.SEARCH_REPORT) > 0) {
@@ -93,10 +93,13 @@ public class SearchEngineStatisticsOperations {
                         continue;
                     }
 
-                    Timestamp lastReport = domains.getDomainOptions(domainName)
-                            .getTimestamp("search-engines.report.generated");
+                    Timestamp lastReport = options.getTimestamp("search-engines.report.generated");
                     if (lastReport == null) {
-                        lastReport = Util.toTimestamp(domains.getDomain(domainName).getCreatedAt());
+                        var domain = domains.getDomain(nodeId);
+                        if (domain == null) {
+                            continue;
+                        }
+                        lastReport = Util.toTimestamp(domain.getCreatedAt());
                     }
                     if (lastReport.toInstant().plus(7, ChronoUnit.DAYS).isAfter(Instant.now())) {
                         continue;
@@ -116,7 +119,7 @@ public class SearchEngineStatisticsOperations {
                         )
                     );
                     if (ObjectUtils.isEmpty(clicks)) {
-                        domains.getDomainOptions(domainName).set("search-engines.report.generated", currentReport);
+                        options.set("search-engines.report.generated", currentReport);
                         continue;
                     }
 
@@ -131,7 +134,7 @@ public class SearchEngineStatisticsOperations {
                     });
                     universalContext.send(new StoryAddedLiberin(savedStory));
 
-                    domains.getDomainOptions(domainName).set("search-engines.report.generated", currentReport);
+                    options.set("search-engines.report.generated", currentReport);
                 } catch (Exception e) {
                     log.error("Exception while generating report", e);
                 }

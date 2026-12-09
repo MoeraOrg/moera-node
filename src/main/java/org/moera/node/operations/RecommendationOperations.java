@@ -3,6 +3,7 @@ package org.moera.node.operations;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.UUID;
 import jakarta.inject.Inject;
 
 import org.moera.node.data.Feed;
@@ -152,15 +153,19 @@ public class RecommendationOperations {
         try (var ignored = requestCounter.allot()) {
             log.info("Fetching recommendations for 'explore' feed");
             for (String domainName : domains.getWarmDomainNames()) {
-                universalContext.associate(domains.getDomainNodeId(domainName));
-                var options = universalContext.getOptions();
+                var options = domains.getDomainOptions(domainName);
+                if (options == null) {
+                    continue;
+                }
+                UUID nodeId = options.nodeId();
+                universalContext.associate(nodeId);
                 Timestamp nextUpdate = options.getTimestamp("explore.next-update");
                 if (nextUpdate != null && nextUpdate.toInstant().isAfter(Instant.now())) {
                     continue;
                 }
 
                 int size = tx.executeRead(() ->
-                    storyRepository.countInFeed(universalContext.nodeId(), Feed.EXPLORE)
+                    storyRepository.countInFeed(nodeId, Feed.EXPLORE)
                 );
                 double remaining = 1.0 - Math.min(size, EXPLORE_FULL_SIZE) / (double) EXPLORE_FULL_SIZE;
                 int limit = 1 + (int) Math.round((EXPLORE_INITIAL_RECOMMENDATIONS - 1) * remaining * remaining);
@@ -169,7 +174,7 @@ public class RecommendationOperations {
                 jobs.run(
                     FetchRecommendationJob.class,
                     new FetchRecommendationJob.Parameters(Feed.EXPLORE, limit),
-                    universalContext.nodeId()
+                    nodeId
                 );
 
                 int delay = Util.random(30, 90 + 1);

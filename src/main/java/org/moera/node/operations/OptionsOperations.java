@@ -1,5 +1,6 @@
 package org.moera.node.operations;
 
+import java.util.Objects;
 import jakarta.inject.Inject;
 
 import org.moera.node.domain.Domains;
@@ -23,6 +24,7 @@ public class OptionsOperations {
     public void reloadOptions() {
         domains.getAllDomainNames().stream()
                 .map(domains::getDomainOptions)
+                .filter(Objects::nonNull)
                 .forEach(options -> {
                     options.reload();
                     liberinManager.send(new NodeSettingsMetadataChangedLiberin().withNodeId(options.nodeId()));

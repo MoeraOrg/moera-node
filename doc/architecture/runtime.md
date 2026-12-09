@@ -13,6 +13,7 @@ work is restored, creating `_default_` for a fresh database.
 [DomainInterceptor](../../src/main/java/org/moera/node/domain/DomainInterceptor.java) maps request hosts to this state.
 Single-host mode permits fallback to the default node; multi-host mode restricts ordinary requests to configured hosts
 while allowing provider provisioning on unknown hosts. Provider authority is distinct from node administration.
+Background option writes require an exact hosted domain and skip missing domains.
 
 ## Request and background context
 
@@ -30,6 +31,10 @@ grant administrator rights. Warm-domain scans exclude frozen nodes; all-domain s
 HTTP mutations use `@Transactional` or an explicit
 [Transaction](../../src/main/java/org/moera/node/util/Transaction.java) scope. That helper uses `REQUIRES_NEW` for both
 reads and writes: nested scopes suspend the caller's transaction and commit independently.
+
+For settings writes, [Options](../../src/main/java/org/moera/node/option/Options.java) serializes updates per node.
+The database transaction commits before the cached values change and option hooks run. A rollback discards the
+pending cache changes.
 
 JPA open-in-view is disabled. Load and convert lazy relationships inside the relevant transaction. Across asynchronous
 or download boundaries, pass IDs/scalar snapshots and reload before publication. Database transactions do not make

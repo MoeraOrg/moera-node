@@ -70,6 +70,10 @@ public class EmailVerificationOperations {
             if (verification == null) {
                 return false;
             }
+            var options = domains.getDomainOptions(verification.getNodeId());
+            if (options == null) {
+                return false;
+            }
 
             boolean exists = verifiedEmailRepository.countByNodeIdAndEmail(
                 verification.getNodeId(), verification.getEmail()
@@ -78,7 +82,6 @@ public class EmailVerificationOperations {
                 VerifiedEmail verifiedEmail = new VerifiedEmail(verification.getNodeId(), verification.getEmail());
                 verifiedEmailRepository.save(verifiedEmail);
             }
-            var options = domains.getDomainOptions(verification.getNodeId());
             if (Objects.equals(options.getString("profile.email"), verification.getEmail())) {
                 options.set("profile.email.verified", true);
                 universalContext.send(new EmailVerifiedLiberin());
@@ -96,15 +99,19 @@ public class EmailVerificationOperations {
         if (ObjectUtils.isEmpty(email)) {
             return;
         }
+        var options = domains.getDomainOptions(change.getNodeId());
+        if (options == null) {
+            return;
+        }
 
         boolean verified = tx.executeRead(() ->
             verifiedEmailRepository.countByNodeIdAndEmail(change.getNodeId(), email) > 0
         );
-        universalContext.getOptions().set("profile.email.verified", verified);
+        options.set("profile.email.verified", verified);
 
         if (!verified) {
             String token = createVerification(change.getNodeId(), email);
-            universalContext.send(new EmailVerificationLiberin(universalContext.nodeName(), token));
+            universalContext.send(new EmailVerificationLiberin(options.nodeName(), token));
         }
     }
 

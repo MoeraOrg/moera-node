@@ -72,7 +72,10 @@ public class NamingClient {
 
     @EventListener(DomainsConfiguredEvent.class)
     public void optionsLoaded() {
-        domains.getAllDomainNames().stream().map(domains::getDomainOptions).forEach(this::monitorOperation);
+        domains.getAllDomainNames().stream()
+            .map(domains::getDomainOptions)
+            .filter(Objects::nonNull)
+            .forEach(this::monitorOperation);
     }
 
     private MoeraNaming getNamingService(Options options) {

@@ -39,6 +39,7 @@ class RecommendationOperationsTest {
     private final StoryRepository storyRepository = mock(StoryRepository.class);
     private final Jobs jobs = mock(Jobs.class);
     private final UniversalContext universalContext = mock(UniversalContext.class);
+    private final Domains domains = mock(Domains.class);
     private final Options options = mock(Options.class);
     private final RecommendationOperations operations = new RecommendationOperations();
 
@@ -46,9 +47,10 @@ class RecommendationOperationsTest {
     void setUp() {
         when(universalContext.nodeId()).thenReturn(nodeId);
         when(universalContext.getOptions()).thenReturn(options);
-        Domains domains = mock(Domains.class);
+        when(options.nodeId()).thenReturn(nodeId);
         when(domains.getWarmDomainNames()).thenReturn(List.of("test.example"));
         when(domains.getDomainNodeId("test.example")).thenReturn(nodeId);
+        when(domains.getDomainOptions("test.example")).thenReturn(options);
         when(jobs.isReady()).thenReturn(true);
         ReflectionTestUtils.setField(operations, "requestCounter", new RequestCounter());
         ReflectionTestUtils.setField(operations, "universalContext", universalContext);
@@ -119,6 +121,17 @@ class RecommendationOperationsTest {
         operations.populateExplore();
 
         verifyNoInteractions(storyRepository);
+        verify(jobs).isReady();
+        verifyNoMoreInteractions(jobs);
+    }
+
+    @Test
+    void populateExploreSkipsDomainsRemovedAfterListing() {
+        when(domains.getDomainOptions("test.example")).thenReturn(null);
+
+        operations.populateExplore();
+
+        verifyNoInteractions(storyRepository, options);
         verify(jobs).isReady();
         verifyNoMoreInteractions(jobs);
     }
