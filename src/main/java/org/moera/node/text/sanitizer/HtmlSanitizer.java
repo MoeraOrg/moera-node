@@ -35,7 +35,7 @@ public class HtmlSanitizer {
         .allowAttributes("dir").globally()
         // .allowStyling(CssSchema.withProperties(Set.of("text-align", "width", "height", "--width", "--height")))
         // TODO CSS schema does not support CSS variables
-        .withPreprocessor(ParagraphProcessor::new)
+        .withPostprocessor(TextDirectionProcessor::new)
         .toFactory();
     private static final Set<String> IFRAME_HOSTNAMES = Set.of(
         "c.simmer.io", "codepen.io", "docs.google.com", "itch.io", "odysee.com", "open.spotify.com", "peer.tube",
@@ -56,7 +56,12 @@ public class HtmlSanitizer {
     private static final PolicyFactory SAFE_PREVIEW_HTML = BASIC_HTML.and(
         new HtmlPolicyBuilder()
             .allowElements(
-                    (elementName, attrs) -> "b",
+                    (elementName, attrs) -> {
+                        List<String> directedAttrs = TextDirectionProcessor.withDirection(attrs, "auto");
+                        attrs.clear();
+                        attrs.addAll(directedAttrs);
+                        return "b";
+                    },
                     "h1", "h2", "h3", "h4", "h5", "h6")
             .allowAttributes("class")
                 .matching(new ClassPolicy(true))
