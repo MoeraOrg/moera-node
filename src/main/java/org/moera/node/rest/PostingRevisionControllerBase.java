@@ -163,8 +163,6 @@ public abstract class PostingRevisionControllerBase {
         EntryRevision latest = posting.getCurrentRevision();
         EntryRevision revision = getRevisionWithAttachments(postingId, id);
 
-        posting.setDeletedAt(null);
-        posting.setDeadline(null);
         List<LocalRemoteMedia> media = revision.getAttachments().stream()
                 .map(EntryAttachment::getLocalRemoteMedia)
                 .collect(Collectors.toList());

@@ -56,7 +56,15 @@ tags of up to eight characters in both the [registration handler][relay-register
 3. Add the tag to [`getSheriffPolicyLanguage()`][sheriff] in React.
 4. Open the policy link from the sign-up form in the new language.
 
+## moera-node — Recommendation language detection
+
+Add the language to `SUPPORTED_LANGUAGES` in [`EntryLanguageDetector.java`][entry-language-detector].
+This Lingua list applies to the subject and text of posts and comments.
+
 ## moera-node — OCR language detection
+
+OCR post-processing uses a separate list limited to languages supported by the OCR service and backed by a
+LanguageTool spelling dictionary in Moera Node. Check both before extending the list.
 
 1. Add the Lingua language to `SUPPORTED_LANGUAGES` in [`OcrSpace.java`][ocr].
 2. Add the matching LanguageTool module to [`pom.xml`](../pom.xml).
@@ -88,6 +96,7 @@ tags of up to eight characters in both the [registration handler][relay-register
 [web-templates]: ../src/main/resources/templates/
 [license-nav]: ../../moeraorg.github.io/_data/license_nav.yml
 [sheriff]: ../../moera-client-react/src/util/sheriff.ts
+[entry-language-detector]: ../src/main/java/org/moera/node/text/EntryLanguageDetector.java
 [ocr]: ../src/main/java/org/moera/node/ocrspace/OcrSpace.java
 [search-analyzer]: ../../moera-search/src/main/java/org/moera/search/index/LanguageAnalyzer.java
 [search-document]: ../../moera-search/src/main/java/org/moera/search/index/IndexedDocument.java

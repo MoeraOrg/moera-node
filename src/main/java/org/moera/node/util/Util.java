@@ -26,6 +26,14 @@ import org.springframework.web.util.HtmlUtils;
 
 public class Util {
 
+    private static final String HTML_TAG_END = "(?:[^<>\"']++|\"[^\"]*+\"|'[^']*+')*+>";
+    private static final Pattern HTML_TAGS = Pattern.compile(
+        "<!--.*?(?:-->|\\z)"
+            + "|<(script|style|iframe)(?=[\\s/>])" + HTML_TAG_END + ".*?(?:</\\1\\s*>|\\z)"
+            + "|<[!/]?[a-z]" + HTML_TAG_END,
+        Pattern.CASE_INSENSITIVE | Pattern.DOTALL
+    );
+
     /**
      * Returns monotonic time in milliseconds for measuring elapsed time. The value is unrelated to wall-clock time.
      */
@@ -91,6 +99,11 @@ public class Util {
 
     public static String re(Object s) {
         return s != null ? Pattern.quote(s.toString()) : null;
+    }
+
+    /** Replaces HTML tags, comments, and script, style, and iframe content with spaces. */
+    public static String clearTags(String html) {
+        return html != null && html.indexOf('<') >= 0 ? HTML_TAGS.matcher(html).replaceAll(" ") : html;
     }
 
     public static Instant latest(Instant instant1, Instant instant2) {

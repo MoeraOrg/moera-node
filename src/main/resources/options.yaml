@@ -789,6 +789,18 @@
     min: 10
     max: 1500
 
+- name: recommendations.language.preferred
+  type: string
+  defaultValue: "en"
+  internal: true
+
+- name: recommendations.language.accepted
+  type: string
+  defaultValue: "en"
+  modifiers:
+    separator: ","
+  internal: true
+
 - name: email.language
   type: string
   defaultValue: "en"

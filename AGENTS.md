@@ -48,6 +48,8 @@
    the entry. In other words, the conditions `er.deleted_at IS NOT NULL` and `entry.current_revision_id = er.id` are
    equivalent.
 4. In JPA repository interfaces, always write the DB queries explicitly.
+5. Read and write node option values through the standard `Options` API. Use its cached values for reads and do not
+   query the database directly for option values.
 
 # Public API
 

@@ -22,6 +22,7 @@ import jakarta.inject.Inject;
 import org.moera.lib.crypto.CryptoUtil;
 import org.moera.lib.node.types.BodyFormat;
 import org.moera.lib.node.types.PostingText;
+import org.moera.lib.node.types.Scope;
 import org.moera.lib.node.types.SourceFormat;
 import org.moera.lib.node.types.StoryAttributes;
 import org.moera.lib.node.types.body.Body;
@@ -106,6 +107,9 @@ public class PostingOperations {
     private LinkedEntryOperations linkedEntryOperations;
 
     @Inject
+    private RecommendationLanguageOperations recommendationLanguageOperations;
+
+    @Inject
     private Jobs jobs;
 
     @Inject
@@ -171,9 +175,22 @@ public class PostingOperations {
         Consumer<EntryRevision> revisionUpdater,
         Consumer<Entry> mediaEntryUpdater
     ) {
+        EntryRevision latest = posting.getCurrentRevision();
+        Scope scope;
+        if (
+            posting.getDeletedAt() != null
+            || latest != null && revision != null && !latest.getId().equals(revision.getId())
+        ) {
+            scope = Scope.DELETE_OWN_CONTENT;
+            posting.setDeletedAt(null);
+            posting.setDeadline(null);
+        } else {
+            scope = latest == null ? Scope.ADD_POST : Scope.UPDATE_POST;
+        }
+
         if (!posting.isOriginal()) {
             posting = postingRepository.saveAndFlush(posting);
-            updateRelatedObjects(posting, Collections.emptyList());
+            updateRelatedObjects(posting, Collections.emptyList(), scope);
             return new EntryUpdateResult<>(
                 posting,
                 MediaPostingIds.load(
@@ -188,11 +205,10 @@ public class PostingOperations {
             .map(LocalRemoteMedia::mediaFileOwner)
             .filter(Objects::nonNull)
             .collect(Collectors.toList());
-        EntryRevision latest = posting.getCurrentRevision();
         if (latest != null) {
             if (isNothingChanged != null && isNothingChanged.test(latest)) {
                 posting = postingRepository.saveAndFlush(posting);
-                updateRelatedObjects(posting, Collections.emptyList());
+                updateRelatedObjects(posting, Collections.emptyList(), scope);
                 return new EntryUpdateResult<>(
                     posting,
                     MediaPostingIds.load(
@@ -270,7 +286,7 @@ public class PostingOperations {
 
         storyOperations.publish(posting, publications);
 
-        updateRelatedObjects(posting, affectedMedia);
+        updateRelatedObjects(posting, affectedMedia, scope);
 
         return new EntryUpdateResult<>(posting, mediaPostingIds);
     }
@@ -290,7 +306,11 @@ public class PostingOperations {
         }
     }
 
-    private void updateRelatedObjects(Posting posting, Collection<MediaFileOwner> affectedMedia) {
+    private void updateRelatedObjects(
+        Posting posting,
+        Collection<MediaFileOwner> affectedMedia,
+        Scope scope
+    ) {
         mediaOperations.updatePermissions(posting);
         mediaOperations.deleteObsoleteMediaPostings(affectedMedia);
 
@@ -303,6 +323,11 @@ public class PostingOperations {
                     universalContext.nodeId()
                 );
             }
+        }
+
+        EntryRevision revision = posting.getCurrentRevision();
+        if (revision != null && (universalContext.isOwner() || universalContext.isAdmin(scope))) {
+            recommendationLanguageOperations.scan(posting.getNodeId(), revision.getBody());
         }
     }
 

@@ -6,6 +6,14 @@ import org.junit.jupiter.api.Test;
 public class UtilTest {
 
     @Test
+    void clearTagsPreservesTextAndWordBoundaries() {
+        Assertions.assertEquals(
+            "one two  three < four ",
+            Util.clearTags("one<br>two<!-- hidden\ntext --><a title=\"1 > 0\">three < four</a>")
+        );
+    }
+
+    @Test
     void startWithSlashAddsMissingSlash() {
         Assertions.assertEquals("/path", Util.startWithSlash("path"));
         Assertions.assertEquals("/path", Util.startWithSlash("/path"));

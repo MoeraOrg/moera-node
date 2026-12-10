@@ -102,6 +102,9 @@ public class CommentOperations {
     private SheriffUserListOperations sheriffUserListOperations;
 
     @Inject
+    private RecommendationLanguageOperations recommendationLanguageOperations;
+
+    @Inject
     private Transaction tx;
 
     @Inject
@@ -222,10 +225,11 @@ public class CommentOperations {
             .filter(Objects::nonNull)
             .collect(Collectors.toList());
         EntryRevision latest = comment.getCurrentRevision();
+        Scope scope = latest == null ? Scope.ADD_COMMENT : Scope.UPDATE_COMMENT;
         if (latest != null) {
             if (isNothingChanged != null && isNothingChanged.test(latest)) {
                 comment = commentRepository.saveAndFlush(comment);
-                updateRelatedObjects(comment, Collections.emptyList());
+                updateRelatedObjects(comment, Collections.emptyList(), scope);
                 return new EntryUpdateResult<>(
                     comment,
                     MediaPostingIds.load(
@@ -301,7 +305,7 @@ public class CommentOperations {
         comment.setEditedAt(Util.now());
         signIfOwnedOrAnonymous(comment);
 
-        updateRelatedObjects(comment, affectedMedia);
+        updateRelatedObjects(comment, affectedMedia, scope);
         startDownloadingRemoteMedia(comment, media);
 
         return new EntryUpdateResult<>(comment, mediaPostingIds);
@@ -362,7 +366,11 @@ public class CommentOperations {
         }
     }
 
-    private void updateRelatedObjects(Comment comment, Collection<MediaFileOwner> affectedMedia) {
+    private void updateRelatedObjects(
+        Comment comment,
+        Collection<MediaFileOwner> affectedMedia,
+        Scope scope
+    ) {
         mediaOperations.updatePermissions(comment);
         mediaOperations.deleteObsoleteMediaPostings(affectedMedia);
 
@@ -376,6 +384,11 @@ public class CommentOperations {
                 new UpdateCommentPublicPagesJob.Parameters(comment.getPosting().getId(), comment.getMoment()),
                 requestContext.nodeId()
             );
+        }
+
+        EntryRevision revision = comment.getCurrentRevision();
+        if (revision != null && (requestContext.isOwner() || requestContext.isAdmin(scope))) {
+            recommendationLanguageOperations.scan(comment.getNodeId(), revision.getBody());
         }
     }
 

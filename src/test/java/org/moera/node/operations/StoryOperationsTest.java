@@ -13,10 +13,12 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.moera.lib.node.types.BodyFormat;
 import org.moera.lib.node.types.principal.AccessCheckers;
 import org.moera.lib.node.types.StoryAttributes;
 import org.moera.lib.node.types.StoryInfo;
 import org.moera.lib.node.types.StoryType;
+import org.moera.node.data.EntryRevision;
 import org.moera.node.data.Feed;
 import org.moera.node.data.Posting;
 import org.moera.node.data.Story;
@@ -60,6 +62,9 @@ class StoryOperationsTest {
     private StoryRepository storyRepository;
 
     @Mock
+    private RecommendationLanguageOperations recommendationLanguageOperations;
+
+    @Mock
     private SheriffUserListOperations sheriffUserListOperations;
 
     @Mock
@@ -67,6 +72,20 @@ class StoryOperationsTest {
 
     @InjectMocks
     private StoryOperations storyOperations;
+
+    @Test
+    void learnsTheLanguageOfARepublishedForeignPosting() {
+        Posting posting = posting();
+        posting.setReceiverName("remote_0");
+        var revision = new EntryRevision();
+        revision.setBody("{\"text\":\"Republished post\"}");
+        revision.setBodyFormat(BodyFormat.APPLICATION.getValue());
+        posting.setCurrentRevision(revision);
+
+        storyOperations.publish(posting, List.of(publication(Feed.TIMELINE, 1000L)), true);
+
+        verify(recommendationLanguageOperations).scan(posting.getNodeId(), revision.getBody());
+    }
 
     @ParameterizedTest
     @CsvSource({"timeline, timeline", "news, news", ", timeline"})

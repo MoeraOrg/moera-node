@@ -32,6 +32,7 @@ import org.moera.node.media.MediaOperations;
 import org.moera.node.option.Options;
 import org.moera.node.rest.task.upgrade.AllRemoteAvatarsDownloadTask;
 import org.moera.node.rest.task.upgrade.AllContactDetailsDownloadTask;
+import org.moera.node.rest.task.upgrade.BackfillRecommendationLanguagesJob;
 import org.moera.node.rest.task.upgrade.ContactsUpgradeTask;
 import org.moera.node.rest.task.upgrade.EncryptAllOptionsJob;
 import org.moera.node.task.Jobs;
@@ -110,6 +111,7 @@ public class Updater {
         executeDomainUpgrades();
         executeEntryRevisionUpgrades();
         executeContactUpgrades();
+        backfillRecommendationLanguages();
     }
 
     /* Media upgrades */
@@ -287,6 +289,17 @@ public class Updater {
             && !jobs.isRunning(EncryptAllOptionsJob.class)
         ) {
             jobs.run(EncryptAllOptionsJob.class, new EncryptAllOptionsJob.Parameters());
+        }
+    }
+
+    private void backfillRecommendationLanguages() {
+        if (
+            !findPendingDomainNodeIds(UpgradeType.RECOMMENDATION_LANGUAGES).isEmpty()
+            && !jobs.isRunning(BackfillRecommendationLanguagesJob.class)
+        ) {
+            jobs.runAfterCommit(
+                BackfillRecommendationLanguagesJob.class, new BackfillRecommendationLanguagesJob.Parameters()
+            );
         }
     }
 

@@ -27,6 +27,7 @@ import org.moera.node.model.PostingInfoUtil;
 import org.moera.node.model.PostingSourceTextUtil;
 import org.moera.node.model.PostingTextUtil;
 import org.moera.node.operations.FavorOperations;
+import org.moera.node.operations.RecommendationLanguageOperations;
 import org.moera.node.text.TextConverter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -164,6 +165,9 @@ public class RemotePostingPostJob
     private FavorOperations favorOperations;
 
     @Inject
+    private RecommendationLanguageOperations recommendationLanguageOperations;
+
+    @Inject
     private MediaOperations mediaOperations;
 
     @Inject
@@ -274,6 +278,7 @@ public class RemotePostingPostJob
         updateCaptions();
         savePosting();
         mediaOperations.clearDraftOnlyMediaLeases(state.sourceText.getMedia());
+        recommendationLanguageOperations.scan(nodeId, state.postingInfo.getBody());
     }
 
     private void awaitMediaCompression() throws MoeraNodeException {

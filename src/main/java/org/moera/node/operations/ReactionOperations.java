@@ -99,6 +99,9 @@ public class ReactionOperations {
     private BlockedUserOperations blockedUserOperations;
 
     @Inject
+    private RecommendationLanguageOperations recommendationLanguageOperations;
+
+    @Inject
     private Transaction tx;
 
     private final MomentFinder momentFinder = new MomentFinder();
@@ -178,13 +181,12 @@ public class ReactionOperations {
         } else {
             log.debug("Previous reaction not found");
         }
-        if (
-            reaction == null
+        boolean addReaction = reaction == null
             || reaction.getDeadline() == null
             || reaction.isNegative() != reactionDescription.isNegative()
             || reaction.getEmoji() != reactionDescription.getEmoji()
-            || reaction.getSignature() == null && reactionDescription.getSignature() != null
-        ) {
+            || reaction.getSignature() == null && reactionDescription.getSignature() != null;
+        if (addReaction) {
             if (reaction != null) {
                 log.debug("Deleting reaction {}", LogUtil.format(reaction.getId()));
                 reactionTotalOperations.changeTotals(entry, reaction, -1);
@@ -239,6 +241,10 @@ public class ReactionOperations {
             }
         }
         reactionRepository.flush();
+
+        if (addReaction && (requestContext.isOwner() || requestContext.isAdmin(Scope.REACT))) {
+            recommendationLanguageOperations.scan(entry.getNodeId(), reaction.getEntryRevision().getBody());
+        }
 
         return reaction;
     }

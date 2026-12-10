@@ -17,6 +17,20 @@ import org.springframework.data.querydsl.QuerydslPredicateExecutor;
 
 public interface StoryRepository extends JpaRepository<Story, UUID>, QuerydslPredicateExecutor<Story> {
 
+    record PostingBody(long moment, String body) {
+    }
+
+    @Query("""
+        select new org.moera.node.data.StoryRepository$PostingBody(s.moment, r.body)
+        from Story s
+        join s.entry p
+        join p.currentRevision r
+        where s.nodeId = ?1 and s.feedName = ?2 and s.moment > ?3 and s.parent is null
+            and p.nodeId = s.nodeId and type(p) = Posting and p.deletedAt is null
+        order by s.moment
+        """)
+    List<PostingBody> findFeedPostingBodies(UUID nodeId, String feedName, long afterMoment, Pageable pageable);
+
     @Query(
         "select s from Story s"
         + " left join fetch s.remoteAvatarMediaFile left join fetch s.remoteOwnerAvatarMediaFile"

@@ -69,6 +69,7 @@ import org.moera.node.task.Jobs;
 import org.moera.node.userlist.SheriffUserListOperations;
 import org.moera.node.util.ExtendedDuration;
 import org.moera.node.util.Transaction;
+import org.moera.node.util.Util;
 import org.springframework.data.jpa.repository.support.JpaRepositoryFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
@@ -1274,6 +1275,8 @@ class LinkedEntryIT {
             saved.setSignature(new byte[]{1});
             assertEquals(target.getId(), saved.getLinkedEntries().iterator().next().getLinkedEntry().getId());
 
+            source.setDeletedAt(Util.now());
+            saved.setDeletedAt(source.getDeletedAt());
             postingOperations.createOrUpdatePosting(source, saved, List.of(), List.of(), null, null, null);
             entityManager.flush();
 

@@ -25,6 +25,7 @@ import org.moera.node.model.ReactionDescriptionUtil;
 import org.moera.node.operations.FavorOperations;
 import org.moera.node.data.FavorType;
 import org.moera.node.operations.ReactionOperations;
+import org.moera.node.operations.RecommendationLanguageOperations;
 import org.moera.node.task.Job;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -89,6 +90,9 @@ public class RemoteCommentReactionPostJob
 
     @Inject
     private FavorOperations favorOperations;
+
+    @Inject
+    private RecommendationLanguageOperations recommendationLanguageOperations;
 
     @Inject
     private MediaManager mediaManager;
@@ -162,9 +166,11 @@ public class RemoteCommentReactionPostJob
             state.reactionCreated = nodeApi
                 .at(parameters.targetNodeName)
                 .createCommentReaction(parameters.postingId, parameters.commentId, buildReaction());
+            checkpoint();
         }
 
         favorOperations.addFavor(state.commentInfo.getOwnerName(), FavorType.LIKE_COMMENT);
+        recommendationLanguageOperations.scan(nodeId, state.commentInfo.getBody());
     }
 
     private ReactionDescription buildReaction() throws MoeraNodeException {

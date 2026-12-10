@@ -56,6 +56,13 @@ Explore checks warm domains periodically against each domain's stored next updat
 the fetch job and then saves the randomized next update time.
 See [RecommendationOperations](../../src/main/java/org/moera/node/operations/RecommendationOperations.java).
 
+Recommendation languages from local activity are saved with the originating write. Remote jobs save the detected
+language after the peer succeeds. The email option hook saves updated language preferences after the settings
+transaction commits. Updates merge into the node's accepted-language option, and the preferred language follows the
+current email setting in `Options`. Republishing a post also records its language once it is published. The
+[one-time backfill][language-backfill] scans current posting revisions in the node's Timeline, including republished
+posts, and clears the upgrade marker after saving its languages.
+
 Each job chooses its transaction scopes, checkpoint state, retry classification, and any class parallelism limit.
 `Jobs` restores committed pending rows and submits due attempts; success or permanent failure removes the row, while
 retry persists state and next execution time. Unexpected exceptions normally fail an attempt permanently unless the
@@ -85,3 +92,5 @@ Both queues and their retry state are transient. Adapter implementation lives in
 [presentation and integrations](presentation-and-integrations.md#adapters).
 
 [EventManagerTest](../../src/test/java/org/moera/node/event/EventManagerTest.java) covers recipient/replay isolation.
+
+[language-backfill]: ../../src/main/java/org/moera/node/rest/task/upgrade/BackfillRecommendationLanguagesJob.java

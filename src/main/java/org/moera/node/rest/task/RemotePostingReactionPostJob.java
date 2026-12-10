@@ -28,6 +28,7 @@ import org.moera.node.model.AvatarImageUtil;
 import org.moera.node.model.ReactionDescriptionUtil;
 import org.moera.node.model.ReactionInfoUtil;
 import org.moera.node.operations.FavorOperations;
+import org.moera.node.operations.RecommendationLanguageOperations;
 import org.moera.node.data.FavorType;
 import org.moera.node.operations.ReactionOperations;
 import org.moera.node.task.Job;
@@ -128,6 +129,9 @@ public class RemotePostingReactionPostJob
     private FavorOperations favorOperations;
 
     @Inject
+    private RecommendationLanguageOperations recommendationLanguageOperations;
+
+    @Inject
     private MediaManager mediaManager;
 
     public RemotePostingReactionPostJob() {
@@ -211,6 +215,7 @@ public class RemotePostingReactionPostJob
         }
 
         saveReaction();
+        recommendationLanguageOperations.scan(nodeId, state.postingInfo.getBody());
     }
 
     private ReactionDescription buildReaction() throws MoeraNodeException {

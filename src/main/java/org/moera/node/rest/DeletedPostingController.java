@@ -128,8 +128,6 @@ public class DeletedPostingController {
         Posting posting = postingRepository.findDeletedWithAttachmentsById(requestContext.nodeId(), postingId)
             .orElseThrow(() -> new ObjectNotFoundFailure("posting.not-found"));
 
-        posting.setDeletedAt(null);
-        posting.setDeadline(null);
         List<LocalRemoteMedia> media = posting.getCurrentRevision().getAttachments().stream()
             .map(EntryAttachment::getLocalRemoteMedia)
             .collect(Collectors.toList());

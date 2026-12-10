@@ -8,8 +8,10 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.moera.lib.node.types.ReactionDescription;
+import org.moera.lib.node.types.Scope;
 import org.moera.lib.node.types.notifications.Notification;
 import org.moera.node.data.Comment;
 import org.moera.node.data.Entry;
@@ -17,6 +19,7 @@ import org.moera.node.data.EntryRevision;
 import org.moera.node.data.Posting;
 import org.moera.node.data.Reaction;
 import org.moera.node.data.ReactionRepository;
+import org.moera.node.global.RequestContext;
 import org.moera.node.global.RequestCounter;
 import org.moera.node.liberin.Liberin;
 import org.moera.node.liberin.LiberinManager;
@@ -38,25 +41,42 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class ReactionMutationEventsTest {
 
-    @Test
-    void unsignedReactionCreationReportsTheStoredReaction() {
-        Fixture fixture = new Fixture(false);
+    @ParameterizedTest
+    @CsvSource({"false, false, true, 1", "true, true, false, 1", "true, false, false, 0"})
+    void unsignedReactionCreationReportsTheStoredReaction(
+        boolean comment,
+        boolean owner,
+        boolean admin,
+        int observations
+    ) {
+        Fixture fixture = new Fixture(comment);
+        when(fixture.requestContext.isOwner()).thenReturn(owner);
+        when(fixture.requestContext.isAdmin(Scope.REACT)).thenReturn(admin);
         when(fixture.repository.save(any(Reaction.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        var revision = fixture.entry.getCurrentRevision();
+        revision.setBody("{\"text\":\"React to this text\"}");
         ReactionDescription description = new ReactionDescription();
         description.setOwnerName("reactor");
         description.setEmoji(0x1f44d);
         List<Reaction> added = new ArrayList<>();
 
         Reaction reaction = fixture.operations.post(description, fixture.entry, null, added::add);
+        when(fixture.repository.findByEntryIdAndOwner(fixture.entry.getId(), description.getOwnerName()))
+            .thenReturn(reaction);
+        Reaction retried = fixture.operations.post(description, fixture.entry, null, added::add);
 
         assertEquals(List.of(reaction), added);
         assertNull(reaction.getSignature());
-        assertSame(fixture.entry.getCurrentRevision(), reaction.getEntryRevision());
+        assertSame(revision, reaction.getEntryRevision());
+        assertSame(reaction, retried);
+        verify(fixture.recommendationLanguageOperations, times(observations))
+            .scan(fixture.entry.getNodeId(), revision.getBody());
     }
 
     @ParameterizedTest
@@ -118,6 +138,9 @@ class ReactionMutationEventsTest {
         private final ReactionOperations operations = new ReactionOperations();
         private final ReactionRepository repository = mock(ReactionRepository.class);
         private final ReactionTotalOperations totals = mock(ReactionTotalOperations.class);
+        private final RequestContext requestContext = mock(RequestContext.class);
+        private final RecommendationLanguageOperations recommendationLanguageOperations =
+            mock(RecommendationLanguageOperations.class);
         private final List<Event> events = new ArrayList<>();
         private final Entry entry;
         private final String prefix;
@@ -158,6 +181,8 @@ class ReactionMutationEventsTest {
             ReflectionTestUtils.setField(operations, "reactionRepository", repository);
             ReflectionTestUtils.setField(operations, "reactionTotalOperations", totals);
             ReflectionTestUtils.setField(operations, "liberinManager", manager);
+            ReflectionTestUtils.setField(operations, "requestContext", requestContext);
+            ReflectionTestUtils.setField(operations, "recommendationLanguageOperations", recommendationLanguageOperations);
             ReflectionTestUtils.setField(operations, "requestCounter", new RequestCounter());
             ReflectionTestUtils.setField(operations, "tx", new Transaction());
         }

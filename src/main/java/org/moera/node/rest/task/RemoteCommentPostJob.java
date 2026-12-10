@@ -33,6 +33,7 @@ import org.moera.node.model.CommentInfoUtil;
 import org.moera.node.model.CommentTextUtil;
 import org.moera.node.model.PostingSourceTextUtil;
 import org.moera.node.operations.FavorOperations;
+import org.moera.node.operations.RecommendationLanguageOperations;
 import org.moera.node.text.TextConverter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -201,6 +202,9 @@ public class RemoteCommentPostJob
     private FavorOperations favorOperations;
 
     @Inject
+    private RecommendationLanguageOperations recommendationLanguageOperations;
+
+    @Inject
     private MediaOperations mediaOperations;
 
     @Inject
@@ -366,6 +370,7 @@ public class RemoteCommentPostJob
 
         saveComment(state.commentInfo, repliedToAvatarMediaFile);
         mediaOperations.clearDraftOnlyMediaLeases(state.sourceText.getMedia());
+        recommendationLanguageOperations.scan(nodeId, state.commentInfo.getBody());
     }
 
     private void awaitMediaCompression() throws MoeraNodeException {

@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Consumer;
 import jakarta.persistence.EntityManager;
 
 import org.flywaydb.core.Flyway;
@@ -14,8 +15,12 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+import org.moera.lib.crypto.CryptoUtil;
+import org.moera.lib.node.types.BodyFormat;
 import org.moera.lib.node.types.DraftType;
 import org.moera.lib.node.types.MediaAttachment;
+import org.moera.lib.node.types.Scope;
+import org.moera.lib.node.types.StoryType;
 import org.moera.node.config.DirectServeSource;
 import org.moera.node.data.Draft;
 import org.moera.node.data.Comment;
@@ -25,6 +30,7 @@ import org.moera.node.data.EntryAttachment;
 import org.moera.node.data.EntryAttachmentRepository;
 import org.moera.node.data.EntryRevision;
 import org.moera.node.data.EntryRevisionRepository;
+import org.moera.node.data.Feed;
 import org.moera.node.data.MediaFile;
 import org.moera.node.data.MediaFileOwner;
 import org.moera.node.data.MediaFilePreview;
@@ -32,6 +38,9 @@ import org.moera.node.data.Posting;
 import org.moera.node.data.PostingRepository;
 import org.moera.node.data.RemoteMediaFile;
 import org.moera.node.data.RemoteMediaFileRepository;
+import org.moera.node.data.Story;
+import org.moera.node.data.StoryRepository;
+import org.moera.node.domain.Domains;
 import org.moera.node.global.RequestContext;
 import org.moera.node.global.UniversalContext;
 import org.moera.node.media.DirectServeOperations.DirectServePath;
@@ -40,10 +49,13 @@ import org.moera.node.media.LocalRemoteMedia;
 import org.moera.node.media.MediaOperations;
 import org.moera.node.media.grant.MediaGrantSupplier;
 import org.moera.node.model.DraftInfoUtil;
+import org.moera.node.option.Options;
 import org.moera.node.rest.DraftController;
 import org.moera.node.rest.PostingRevisionController;
 import org.moera.node.task.Jobs;
+import org.moera.node.text.EntryLanguageDetector;
 import org.moera.node.util.Transaction;
+import org.moera.node.util.Util;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.repository.support.JpaRepositoryFactory;
@@ -66,7 +78,9 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /** Applies all migrations to an isolated PostgreSQL database supplied by moera.test.database. */
@@ -609,6 +623,10 @@ class EntryAttachmentsIT {
     @Test
     void postingCreationReturnsKnownIdsWithoutQueriesWhileBuildingTheResponse() {
         var operations = postingOperations();
+        var context = (UniversalContext) ReflectionTestUtils.getField(operations, "universalContext");
+        when(context.isAdmin(Scope.ADD_POST)).thenReturn(true);
+        var languages = mock(RecommendationLanguageOperations.class);
+        ReflectionTestUtils.setField(operations, "recommendationLanguageOperations", languages);
         transaction.executeWithoutResult(status -> {
             var posting = posting();
             posting.setOwnerName("writer");
@@ -623,6 +641,7 @@ class EntryAttachmentsIT {
                 r -> r.setBody("{\"text\":\"Attached media\"}"),
                 null
             );
+            verify(languages).scan(nodeId, result.entry().getCurrentRevision().getBody());
             Hibernate.initialize(owner.getMediaFile().getPreviews());
             var statistics = factoryBean.getObject().unwrap(SessionFactory.class).getStatistics();
             statistics.clear();
@@ -643,14 +662,21 @@ class EntryAttachmentsIT {
     }
 
     @Test
-    void postingRestorationReturnsKnownIdsForTheSelectedHistoricalRevision() {
+    void restoringADeletedPostingReturnsKnownIdsForItsCurrentRevision() {
         UUID childId = child(parentId, true);
         attach(true, false, 0);
         var operations = postingOperations();
+        var context = (UniversalContext) ReflectionTestUtils.getField(operations, "universalContext");
+        when(context.isAdmin(Scope.DELETE_OWN_CONTENT)).thenReturn(true);
+        var languages = mock(RecommendationLanguageOperations.class);
+        ReflectionTestUtils.setField(operations, "recommendationLanguageOperations", languages);
         transaction.executeWithoutResult(status -> {
             var posting = entityManager.find(Posting.class, parentId);
             posting.setOwnerName("writer");
+            posting.setDeletedAt(Util.now());
+            posting.setDeadline(Util.now());
             var original = revision();
+            original.setDeletedAt(posting.getDeletedAt());
             original.setBody("{\"text\":\"Attached media\"}");
             original.setSignature(new byte[]{1});
             var owner = entityManager.find(MediaFileOwner.class, ownerId);
@@ -659,6 +685,9 @@ class EntryAttachmentsIT {
                 posting, original, List.of(new LocalRemoteMedia(owner, null)), null, null, null, null
             );
 
+            assertNull(result.entry().getDeletedAt());
+            assertNull(result.entry().getDeadline());
+            verify(languages).scan(nodeId, result.entry().getCurrentRevision().getBody());
             assertNotEquals(original.getId(), result.entry().getCurrentRevision().getId());
             var provider = MediaAttachmentsProvider.relations(directServeOperations, result.mediaPostingIds());
             assertEquals(childId.toString(), provider.getMediaAttachments(original, null).getFirst().getPostingId());
@@ -698,7 +727,10 @@ class EntryAttachmentsIT {
     void commentCreationAndUnchangedUpdateReturnTheSameChildId() {
         var repositories = new JpaRepositoryFactory(entityManager);
         var operations = new CommentOperations();
+        var languages = mock(RecommendationLanguageOperations.class);
+        ReflectionTestUtils.setField(operations, "recommendationLanguageOperations", languages);
         var context = mock(RequestContext.class);
+        when(context.isAdmin(Scope.ADD_COMMENT)).thenReturn(true);
         when(context.nodeName()).thenReturn("local");
         when(context.nodeId()).thenReturn(nodeId);
         ReflectionTestUtils.setField(operations, "requestContext", context);
@@ -730,10 +762,13 @@ class EntryAttachmentsIT {
                 .getMediaAttachments(revision, null).getFirst();
             assertNotNull(first.getPostingId());
 
-            var unchanged = operations.createOrUpdateComment(parent, comment, revision, media, r -> true, null, null);
+            var unchanged = operations.createOrUpdateComment(
+                parent, comment, revision, media, r -> true, null, null
+            );
             var second = MediaAttachmentsProvider.relations(directServeOperations, unchanged.mediaPostingIds())
                 .getMediaAttachments(revision, null).getFirst();
             assertEquals(first.getPostingId(), second.getPostingId());
+            verify(languages).scan(nodeId, revision.getBody());
         });
     }
 
@@ -742,6 +777,10 @@ class EntryAttachmentsIT {
         UUID childId = child(parentId, false);
         attach(false, true, 0);
         var operations = postingOperations();
+        var context = (UniversalContext) ReflectionTestUtils.getField(operations, "universalContext");
+        when(context.isAdmin(Scope.UPDATE_POST)).thenReturn(true);
+        var languages = mock(RecommendationLanguageOperations.class);
+        ReflectionTestUtils.setField(operations, "recommendationLanguageOperations", languages);
         transaction.executeWithoutResult(status -> {
             var posting = entityManager.find(Posting.class, parentId);
             posting.setOwnerName("writer");
@@ -760,6 +799,7 @@ class EntryAttachmentsIT {
                 posting, revision, List.of(new LocalRemoteMedia(null, incoming)), null, null, null, null
             );
 
+            verify(languages).scan(nodeId, result.entry().getCurrentRevision().getBody());
             var media = MediaAttachmentsProvider.relations(directServeOperations, result.mediaPostingIds())
                 .getMediaAttachments(result.entry().getCurrentRevision(), null).getFirst();
             assertEquals(remoteId.toString(), media.getRemoteMedia().getId());
@@ -774,12 +814,12 @@ class EntryAttachmentsIT {
         UUID selectedId = UUID.randomUUID();
         UUID currentRemoteId = transaction.execute(status -> {
             var parent = entityManager.find(Posting.class, parentId);
-            parent.setOwnerName("writer");
+            parent.setOwnerName("writer_0");
             var originalRemote = entityManager.find(RemoteMediaFile.class, remoteId);
             var selected = new EntryRevision();
             selected.setId(selectedId);
             selected.setEntry(parent);
-            selected.setBody("{\"text\":\"Selected revision\"}");
+            selected.setBody("{\"text\":\"Wczoraj poszliśmy na długi spacer po lesie i znaleźliśmy mnóstwo grzybów.\"}");
             selected.setBodySrc(selected.getBody());
             selected.setBodyPreview(selected.getBody());
             selected.setSignature(new byte[]{1});
@@ -799,10 +839,31 @@ class EntryAttachmentsIT {
         var context = mock(RequestContext.class);
         when(context.nodeId()).thenReturn(nodeId);
         when(context.isPrincipal(any(), any())).thenReturn(true);
+        var options = mock(Options.class);
+        when(options.nodeId()).thenReturn(nodeId);
+        when(options.nodeName()).thenReturn("local_0");
+        when(options.getPrivateKey("profile.signing-key")).thenReturn(CryptoUtil.generateKey().getPrivateKey());
+        when(options.mediaGrantSalt()).thenReturn(new byte[32]);
+        when(options.getString("recommendations.language.accepted")).thenReturn("en");
+        when(context.getOptions()).thenReturn(options);
+        doAnswer(call -> {
+            call.<Consumer<Options>>getArgument(1).accept(options);
+            return null;
+        }).when(options).runInWriteTransaction(any(), any());
+        var languages = new RecommendationLanguageOperations();
+        var domains = mock(Domains.class);
+        when(domains.getDomainOptions(nodeId)).thenReturn(options);
+        ReflectionTestUtils.setField(languages, "domains", domains);
+        ReflectionTestUtils.setField(languages, "entryLanguageDetector", new EntryLanguageDetector());
+        ReflectionTestUtils.setField(languages, "tx", tx);
         ReflectionTestUtils.setField(controller, "requestContext", context);
         ReflectionTestUtils.setField(controller, "postingRepository", postingRepository);
         ReflectionTestUtils.setField(controller, "entryRevisionRepository", entryRevisionRepository);
-        ReflectionTestUtils.setField(controller, "postingOperations", postingOperations());
+        var postingOperations = postingOperations();
+        var universalContext = (UniversalContext) ReflectionTestUtils.getField(postingOperations, "universalContext");
+        when(universalContext.isAdmin(Scope.DELETE_OWN_CONTENT)).thenReturn(true);
+        ReflectionTestUtils.setField(postingOperations, "recommendationLanguageOperations", languages);
+        ReflectionTestUtils.setField(controller, "postingOperations", postingOperations);
         ReflectionTestUtils.setField(controller, "directServeOperations", directServeOperations);
         transaction.executeWithoutResult(status -> {
             var response = controller.restore(parentId, selectedId);
@@ -813,7 +874,53 @@ class EntryAttachmentsIT {
             var current = entityManager.find(Posting.class, parentId).getCurrentRevision();
             assertEquals(currentRemoteId, current.getAttachments().iterator().next().getRemoteMediaFile().getId());
             assertFalse(Hibernate.isInitialized(entityManager.find(RemoteMediaFile.class, remoteId).getPostings()));
+            verify(options).set("recommendations.language.accepted", "en,pl");
         });
+    }
+
+    @Test
+    void languageBackfillPagesThroughTimelineIncludingRepublishedPosts() {
+        transaction.executeWithoutResult(status -> {
+            var owned = entityManager.find(Posting.class, parentId);
+            owned.setOwnerName("local_0");
+            owned.getCurrentRevision().setBody("{\"text\":\"Owned post\"}");
+            var republished = entityManager.find(Posting.class, otherParentId);
+            republished.setOwnerName("visitor_0");
+            republished.setReceiverName("visitor_0");
+            var revision = new EntryRevision();
+            revision.setId(UUID.randomUUID());
+            revision.setEntry(republished);
+            revision.setBody("{\"text\":\"Republished post\"}");
+            revision.setBodyFormat(BodyFormat.APPLICATION.getValue());
+            entityManager.persist(revision);
+            republished.setCurrentRevision(revision);
+            publishForLanguageBackfill(owned, Feed.TIMELINE, 100);
+            publishForLanguageBackfill(republished, Feed.TIMELINE, 300);
+            publishForLanguageBackfill(owned, Feed.NEWS, 200);
+            entityManager.flush();
+
+            var stories = new JpaRepositoryFactory(entityManager).getRepository(StoryRepository.class);
+            var pageRequest = PageRequest.of(0, 1);
+            var page = stories.findFeedPostingBodies(nodeId, Feed.TIMELINE, Long.MIN_VALUE, pageRequest);
+
+            assertEquals(1, page.size());
+            assertEquals(100, page.getFirst().moment());
+            var nextPage = stories.findFeedPostingBodies(
+                nodeId, Feed.TIMELINE, page.getFirst().moment(), pageRequest
+            );
+            assertEquals(1, nextPage.size());
+            assertEquals(300, nextPage.getFirst().moment());
+            assertEquals(revision.getBody(), nextPage.getFirst().body());
+            assertTrue(stories.findFeedPostingBodies(nodeId, Feed.TIMELINE, 300, pageRequest).isEmpty());
+        });
+    }
+
+    private void publishForLanguageBackfill(Posting posting, String feed, long moment) {
+        var story = new Story(UUID.randomUUID(), nodeId, StoryType.POSTING_ADDED);
+        story.setEntry(posting);
+        story.setFeedName(feed);
+        story.setMoment(moment);
+        entityManager.persist(story);
     }
 
     private PostingOperations postingOperations() {

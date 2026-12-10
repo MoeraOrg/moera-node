@@ -86,6 +86,9 @@ public class StoryOperations {
     private SheriffUserListOperations sheriffUserListOperations;
 
     @Inject
+    private RecommendationLanguageOperations recommendationLanguageOperations;
+
+    @Inject
     @Lazy
     private LiberinManager liberinManager;
 
@@ -174,6 +177,9 @@ public class StoryOperations {
 
         if (!newPublications.isEmpty()) {
             publish(entry, newPublications);
+            if (allowMultiple && entry instanceof Posting posting && posting.getCurrentRevision() != null) {
+                recommendationLanguageOperations.scan(posting.getNodeId(), posting.getCurrentRevision().getBody());
+            }
         }
     }
 
