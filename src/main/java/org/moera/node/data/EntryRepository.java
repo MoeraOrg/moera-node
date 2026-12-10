@@ -19,10 +19,12 @@ public interface EntryRepository extends JpaRepository<Entry, UUID> {
     @Query("select count(*) from Entry e where e.nodeId = ?1 and e.deletedAt is null and e.ownerName <> ?2")
     int countNotOwnedBy(UUID nodeId, String ownerName);
 
-    @Query(
-        "select e from Entry e left join e.parent"
-        + " where e.editedAt > e.indexNowUpdatedAt or e.deletedAt is not null AND e.deletedAt > e.indexNowUpdatedAt"
-    )
+    @Query("""
+        select e
+        from Entry e
+        left join e.parent
+        where e.editedAt > e.indexNowUpdatedAt or e.deletedAt is not null AND e.deletedAt > e.indexNowUpdatedAt
+        """)
     List<Entry> findByIndexNow(Pageable pageable);
 
     @Query("update Entry e set e.indexNowUpdatedAt = ?2 where e.id in ?1")

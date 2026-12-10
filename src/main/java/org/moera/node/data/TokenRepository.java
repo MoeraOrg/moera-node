@@ -20,8 +20,12 @@ public interface TokenRepository extends JpaRepository<Token, UUID> {
     @Query("select count(*) from Token t where t.nodeId = ?1 and (t.deadline is null or t.deadline >= ?2)")
     int countAllByNodeId(UUID nodeId, Timestamp deadline);
 
-    @Query("select t from Token t where t.nodeId = ?1 and (t.deadline is null or t.deadline >= ?2)"
-            + " order by t.createdAt desc")
+    @Query("""
+        select t
+        from Token t
+        where t.nodeId = ?1 and (t.deadline is null or t.deadline >= ?2)
+        order by t.createdAt desc
+        """)
     List<Token> findAllByNodeId(UUID nodeId, Timestamp deadline);
 
     @Query("delete from Token t where t.deadline is not null and t.deadline < ?1")

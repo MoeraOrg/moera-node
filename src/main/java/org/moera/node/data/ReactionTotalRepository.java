@@ -30,8 +30,10 @@ public interface ReactionTotalRepository extends JpaRepository<ReactionTotal, UU
     void deleteAllByEntryId(UUID entryId);
 
     @Modifying
-    @Query("delete from ReactionTotal rt"
-            + " where rt.entryRevision.id = any(select id from EntryRevision er where er.entry.id = ?1)")
+    @Query("""
+        delete from ReactionTotal rt
+        where rt.entryRevision.id = any(select id from EntryRevision er where er.entry.id = ?1)
+        """)
     void deleteAllByRevisionsOfEntryId(UUID entryId);
 
 }

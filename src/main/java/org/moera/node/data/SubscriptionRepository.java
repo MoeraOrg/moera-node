@@ -13,8 +13,11 @@ import org.springframework.data.jpa.repository.Query;
 
 public interface SubscriptionRepository extends JpaRepository<Subscription, UUID> {
 
-    @Query("select s from Subscription s"
-            + " where s.nodeId = ?1 and s.remoteNodeName = ?2 and s.remoteSubscriberId = ?3 and s.usageCount > 0")
+    @Query("""
+        select s
+        from Subscription s
+        where s.nodeId = ?1 and s.remoteNodeName = ?2 and s.remoteSubscriberId = ?3 and s.usageCount > 0
+        """)
     Optional<Subscription> findBySubscriber(UUID nodeId, String remoteNodeName, String remoteSubscriberId);
 
     @Query("select s from Subscription s where s.status = org.moera.node.data.SubscriptionStatus.PENDING")
@@ -34,9 +37,11 @@ public interface SubscriptionRepository extends JpaRepository<Subscription, UUID
     @Query("update Subscription s set s.retryAt = ?2 where s.id = ?1 and s.usageCount > 0")
     int updateRetryAtIfUsed(UUID id, Timestamp retryAt);
 
-    @Query("update Subscription s"
-            + " set s.status = org.moera.node.data.SubscriptionStatus.ESTABLISHED, s.remoteSubscriberId = ?2"
-            + " where s.id = ?1")
+    @Query("""
+        update Subscription s
+        set s.status = org.moera.node.data.SubscriptionStatus.ESTABLISHED, s.remoteSubscriberId = ?2
+        where s.id = ?1
+        """)
     @Modifying
     void updateRemoteSubscriberIdById(UUID id, String remoteSubscriberId);
 

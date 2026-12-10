@@ -27,32 +27,36 @@ public interface MediaLeaseRepository extends JpaRepository<MediaLease, UUID> {
     @Modifying
     void deleteByNodeIdAndId(UUID nodeId, UUID id);
 
-    @Query(
-        "update MediaLease ml set ml.draftOnly = false, ml.deadline = null"
-        + " where ml.nodeId = ?1 and ml.id in (?2)"
-    )
+    @Query("""
+        update MediaLease ml
+        set ml.draftOnly = false, ml.deadline = null
+        where ml.nodeId = ?1 and ml.id in (?2)
+        """)
     @Modifying
     void clearDraftOnly(UUID nodeId, Collection<UUID> ids);
 
-    @Query(
-        "delete from MediaLease ml"
-        + " where ml.draftOnly = true and ml.deadline is not null and ml.deadline < ?1"
-        + " and not exists ("
-        + "     select ea from EntryAttachment ea"
-        + "     where ea.mediaFileLease = ml and ea.draft is not null"
-        + " )"
-    )
+    @Query("""
+        delete from MediaLease ml
+        where ml.draftOnly = true and ml.deadline is not null and ml.deadline < ?1
+            and not exists (
+                select ea
+                from EntryAttachment ea
+                where ea.mediaFileLease = ml and ea.draft is not null
+            )
+        """)
     @Modifying
     void deleteExpiredDraftOnlyUnused(Timestamp deadline);
 
-    @Query(
-        "select ml from MediaLease ml"
-        + " where ml.draftOnly = true and ml.deadline is not null and ml.deadline < ?1"
-        + " and exists ("
-        + "     select ea from EntryAttachment ea"
-        + "     where ea.mediaFileLease = ml and ea.draft is not null"
-        + " )"
-    )
+    @Query("""
+        select ml
+        from MediaLease ml
+        where ml.draftOnly = true and ml.deadline is not null and ml.deadline < ?1
+            and exists (
+                select ea
+                from EntryAttachment ea
+                where ea.mediaFileLease = ml and ea.draft is not null
+            )
+        """)
     List<MediaLease> findExpiredDraftOnlyUsed(Timestamp deadline);
 
 }
