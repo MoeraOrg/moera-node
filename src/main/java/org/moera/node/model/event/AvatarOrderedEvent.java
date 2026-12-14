@@ -18,9 +18,9 @@ public class AvatarOrderedEvent extends Event {
 
     public AvatarOrderedEvent(Avatar avatar) {
         super(EventType.AVATAR_ORDERED, Scope.VIEW_PROFILE);
-        this.id = avatar.getId().toString();
-        this.mediaId = avatar.getMediaFile().getId();
-        this.ordinal = avatar.getOrdinal();
+        id = avatar.getId().toString();
+        mediaId = avatar.getMediaFile().getId();
+        ordinal = avatar.getOrdinal();
     }
 
     public String getId() {

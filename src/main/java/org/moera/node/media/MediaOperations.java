@@ -3,14 +3,15 @@ package org.moera.node.media;
 import static jakarta.transaction.Transactional.TxType.REQUIRES_NEW;
 import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
 import static java.nio.file.StandardOpenOption.CREATE;
+import static org.apache.tika.metadata.HttpHeaders.CONTENT_TYPE;
 
 import java.awt.Dimension;
 import java.awt.Rectangle;
 import java.awt.image.BufferedImage;
-import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -36,6 +37,7 @@ import com.drew.imaging.FileTypeDetector;
 import net.coobird.thumbnailator.Thumbnails;
 import org.apache.commons.io.input.BoundedInputStream;
 import org.apache.tika.Tika;
+import org.apache.tika.io.TikaInputStream;
 import org.apache.tika.metadata.Metadata;
 import org.moera.lib.crypto.CryptoUtil;
 import org.moera.lib.node.types.AvatarDescription;
@@ -381,7 +383,8 @@ public class MediaOperations {
     }
 
     private String detectContentType(Path path, String contentType) throws IOException {
-        try (var in = new BufferedInputStream(Files.newInputStream(path))) {
+        try (var in = TikaInputStream.get(path)) {
+            // Tika can prefer a more specific client hint, e.g. Nikon RAW for a regular TIFF.
             FileType fileType = FileTypeDetector.detectFileType(in);
             String candidateType = fileType != FileType.Unknown ? fileType.getMimeType() : null;
             if (candidateType != null && candidateType.startsWith("image/")) {
@@ -390,9 +393,18 @@ public class MediaOperations {
 
             var metadata = new Metadata();
             if (!isEmptyContentType(contentType)) {
-                metadata.set(Metadata.CONTENT_TYPE, contentType);
+                metadata.set(CONTENT_TYPE, contentType);
             }
             candidateType = new Tika().detect(in, metadata);
+            // Tika 4.3.0 misidentifies animated AVIF (ftypavis) as video/quicktime.
+            // After upgrading Tika, remove this workaround if distinguishesAnimatedAvifFromQuickTime passes without it.
+            if ("video/quicktime".equals(candidateType)) {
+                in.rewind();
+                String header = new String(in.readNBytes(12), StandardCharsets.US_ASCII);
+                if (header.startsWith("ftypavis", 4)) {
+                    return "image/avif";
+                }
+            }
             if (!isEmptyContentType(candidateType)) {
                 return candidateType;
             }

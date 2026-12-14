@@ -203,9 +203,9 @@ public class GalleriesHelperSource {
             Integer height = mediaFile.height();
             if (width != null && height != null && width > 0 && height > 0) {
                 if ("row".equals(flex)) {
-                    style = "flex: %f".formatted(((float) width) / height);
+                    style = "flex: %f".formatted((float) width / height);
                 } else if ("column".equals(flex)) {
-                    style = "flex: %f".formatted(((float) height) / width);
+                    style = "flex: %f".formatted((float) height / width);
                 }
             } else {
                 style = "flex: 1";

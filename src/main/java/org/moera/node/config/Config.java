@@ -63,7 +63,7 @@ public class Config {
 
     @Deprecated
     public void setAddress(String address) {
-        this.addresses = new String[]{address};
+        addresses = new String[]{address};
     }
 
     public String[] getAddresses() {

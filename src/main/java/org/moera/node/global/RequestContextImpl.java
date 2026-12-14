@@ -421,7 +421,7 @@ public class RequestContextImpl implements RequestContext {
 
     @Override
     public void setTimes(int item, Instant time) {
-        this.times[item] = time;
+        times[item] = time;
     }
 
 }

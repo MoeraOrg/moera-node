@@ -69,7 +69,7 @@ public class IndexNowClient {
                 .addHeader(HttpHeaders.USER_AGENT, config.getUserAgent())
                 .url(config.getIndexNow().getEndpoint())
                 .build();
-            try (Response response = this.client.newCall(request).execute()) {
+            try (Response response = client.newCall(request).execute()) {
                 HttpStatus status = HttpStatus.valueOf(response.code());
                 switch (status) {
                     case OK:

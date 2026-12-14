@@ -15,7 +15,7 @@ public class ReactionTotalInfoUtil {
     public static ReactionTotalInfo shareInfo(ReactionTotal reactionTotal, int sum) {
         ReactionTotalInfo info = new ReactionTotalInfo();
         info.setEmoji(reactionTotal.getEmoji());
-        info.setShare(((float) reactionTotal.getTotal()) / sum);
+        info.setShare((float) reactionTotal.getTotal() / sum);
         return info;
     }
 

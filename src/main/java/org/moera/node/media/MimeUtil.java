@@ -22,9 +22,6 @@ public class MimeUtil {
     public static final ThumbnailFormat JPEG = new ThumbnailFormat("image/jpeg", "JPEG");
 
     private static final MimeTypes MIME_TYPES = MimeTypes.getDefaultMimeTypes();
-    private static final Map<String, String> ADDITIONAL_MIME_TYPES = Map.of(
-        "text/markdown", "md"
-    );
     private static final ThumbnailFormat LOSSY = new ThumbnailFormat("image/jpeg", "JPEG");
     private static final ThumbnailFormat LOSSLESS = new ThumbnailFormat("image/png", "PNG");
     private static final Map<String, ThumbnailFormat> THUMBNAIL_FORMATS = new HashMap<>();
@@ -81,10 +78,7 @@ public class MimeUtil {
             // ignore
         }
         if (ObjectUtils.isEmpty(extension)) {
-            extension = ADDITIONAL_MIME_TYPES.get(mimeType);
-        }
-        if (ObjectUtils.isEmpty(extension)) {
-            extension = mimeType != null && mimeType.startsWith("text/") ? "txt" : "bin";
+            return mimeType != null && mimeType.startsWith("text/") ? "txt" : "bin";
         }
         return extension.startsWith(".") ? extension.substring(1) : extension;
     }

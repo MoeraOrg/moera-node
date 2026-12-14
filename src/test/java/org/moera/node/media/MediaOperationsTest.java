@@ -1,5 +1,7 @@
 package org.moera.node.media;
 
+import java.awt.image.BufferedImage;
+import java.io.DataOutputStream;
 import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -10,11 +12,13 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import javax.imageio.ImageIO;
 
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.moera.node.config.Config;
@@ -47,10 +51,44 @@ public class MediaOperationsTest {
             "media-hash", "text/markdown", temporaryFile, new byte[] {1}, false, false
         );
 
+        Assertions.assertEquals("text/markdown", mediaFile.getMimeType());
         Assertions.assertEquals("media-hash.md", mediaFile.getFileName());
         Assertions.assertTrue(locked.get());
         Assertions.assertTrue(Files.exists(mediaPath.resolve("media-hash.md")));
         Assertions.assertFalse(Files.exists(temporaryFile));
+    }
+
+    @Test
+    void tiffSignatureTakesPrecedenceOverIncorrectRawHint() throws Exception {
+        MediaOperations operations = new MediaOperations();
+        Path temporaryFile = mediaPath.resolve("temporary");
+        BufferedImage image = new BufferedImage(2, 2, BufferedImage.TYPE_INT_RGB);
+        Assertions.assertTrue(ImageIO.write(image, "TIFF", temporaryFile.toFile()));
+
+        String contentType = operations.downsizeImage(temporaryFile, "image/x-raw-nikon", Files.size(temporaryFile));
+
+        Assertions.assertEquals("image/tiff", contentType);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "ftypavis, , image/avif",
+        "ftypavis, image/avif, image/avif",
+        "ftypavis, video/mp4, video/mp4",
+        "'ftypqt  ', image/avif, video/quicktime",
+        "'ftypqt  ftypavis', , video/quicktime",
+        "ftypavi, , video/quicktime"
+    })
+    void distinguishesAnimatedAvifFromQuickTime(String header, String hint, String expectedType) throws Exception {
+        Path temporaryFile = mediaPath.resolve("temporary");
+        try (var out = new DataOutputStream(Files.newOutputStream(temporaryFile))) {
+            out.writeInt(Integer.BYTES + header.length());
+            out.writeBytes(header);
+        }
+
+        String contentType = new MediaOperations().downsizeImage(temporaryFile, hint, Files.size(temporaryFile));
+
+        Assertions.assertEquals(expectedType, contentType);
     }
 
     @ParameterizedTest

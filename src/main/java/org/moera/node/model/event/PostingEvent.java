@@ -23,7 +23,7 @@ public class PostingEvent extends Event {
 
     protected PostingEvent(EventType type, Posting posting) {
         super(type, Scope.VIEW_CONTENT);
-        this.id = posting.getId().toString();
+        id = posting.getId().toString();
     }
 
     protected PostingEvent(EventType type, UUID id, PrincipalFilter filter) {

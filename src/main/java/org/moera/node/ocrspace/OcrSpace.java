@@ -132,7 +132,7 @@ public class OcrSpace {
             .build();
 
         try {
-            try (Response response = this.client.newCall(request).execute()) {
+            try (Response response = client.newCall(request).execute()) {
                 try {
                     ResponseBody body = response.body();
                     if (body == null) {

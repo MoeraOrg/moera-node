@@ -70,7 +70,7 @@ public class HelperUtil {
             return null;
         }
         if (value instanceof Integer) {
-            return ((Integer) value) != 0;
+            return (Integer) value != 0;
         }
         if (value instanceof Boolean) {
             return (Boolean) value;

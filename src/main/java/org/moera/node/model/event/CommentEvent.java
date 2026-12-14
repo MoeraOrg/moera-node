@@ -23,9 +23,9 @@ public class CommentEvent extends Event {
 
     protected CommentEvent(EventType type, Comment comment, PrincipalFilter filter) {
         super(type, Scope.VIEW_CONTENT, filter);
-        this.id = comment.getId().toString();
-        this.postingId = comment.getPosting().getId().toString();
-        this.moment = comment.getMoment();
+        id = comment.getId().toString();
+        postingId = comment.getPosting().getId().toString();
+        moment = comment.getMoment();
     }
 
     public String getId() {

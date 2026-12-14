@@ -4,13 +4,9 @@ import java.io.IOException;
 
 import com.github.jknack.handlebars.Handlebars.SafeString;
 import com.github.jknack.handlebars.Options;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 @HelperSource
 public class StatementsHelperSource {
-
-    private static final Logger log = LoggerFactory.getLogger(StatementsHelperSource.class);
 
     public CharSequence assign(String variableName, Options options) throws IOException {
         CharSequence finalValue = options.apply(options.fn);

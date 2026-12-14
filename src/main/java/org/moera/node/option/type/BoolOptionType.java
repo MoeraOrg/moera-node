@@ -32,12 +32,12 @@ public class BoolOptionType extends OptionTypeBase {
 
     @Override
     public Integer getInt(Object value, Object typeModifiers) {
-        return ((Boolean) value) ? 1 : 0;
+        return (Boolean) value ? 1 : 0;
     }
 
     @Override
     public Long getLong(Object value) {
-        return ((Boolean) value) ? 1L : 0;
+        return (Boolean) value ? 1L : 0;
     }
 
     @Override
@@ -46,10 +46,10 @@ public class BoolOptionType extends OptionTypeBase {
             return value;
         }
         if (value instanceof Integer) {
-            return ((Integer) value) != 0;
+            return (Integer) value != 0;
         }
         if (value instanceof Long) {
-            return ((Long) value) != 0;
+            return (Long) value != 0;
         }
         if (value instanceof String) {
             return parse((String) value, v -> {

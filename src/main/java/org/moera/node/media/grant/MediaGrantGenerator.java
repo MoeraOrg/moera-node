@@ -14,7 +14,7 @@ public class MediaGrantGenerator implements MediaGrantSupplier {
     private final Options options;
 
     public MediaGrantGenerator(Options options) {
-        this.nodeName = options.nodeName();
+        nodeName = options.nodeName();
         this.signingKey = options.getPrivateKey("profile.signing-key");
         this.options = options;
     }

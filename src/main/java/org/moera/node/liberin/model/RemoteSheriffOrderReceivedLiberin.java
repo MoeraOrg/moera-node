@@ -24,7 +24,7 @@ public class RemoteSheriffOrderReceivedLiberin extends Liberin {
     private String orderId;
 
     public RemoteSheriffOrderReceivedLiberin(SheriffOrderForPostingAddedNotification notification) {
-        this.deleted = false;
+        deleted = false;
         remoteNodeName = notification.getRemoteNodeName();
         remoteFeedName = notification.getRemoteFeedName();
         postingHeading = notification.getPostingHeading();
@@ -35,7 +35,7 @@ public class RemoteSheriffOrderReceivedLiberin extends Liberin {
     }
 
     public RemoteSheriffOrderReceivedLiberin(SheriffOrderForPostingDeletedNotification notification) {
-        this.deleted = true;
+        deleted = true;
         remoteNodeName = notification.getRemoteNodeName();
         remoteFeedName = notification.getRemoteFeedName();
         postingHeading = notification.getPostingHeading();
@@ -46,7 +46,7 @@ public class RemoteSheriffOrderReceivedLiberin extends Liberin {
     }
 
     public RemoteSheriffOrderReceivedLiberin(SheriffOrderForCommentAddedNotification notification) {
-        this.deleted = false;
+        deleted = false;
         remoteNodeName = notification.getRemoteNodeName();
         remoteFeedName = notification.getRemoteFeedName();
         postingOwnerName = notification.getPostingOwnerName();
@@ -62,7 +62,7 @@ public class RemoteSheriffOrderReceivedLiberin extends Liberin {
     }
 
     public RemoteSheriffOrderReceivedLiberin(SheriffOrderForCommentDeletedNotification notification) {
-        this.deleted = true;
+        deleted = true;
         remoteNodeName = notification.getRemoteNodeName();
         remoteFeedName = notification.getRemoteFeedName();
         postingOwnerName = notification.getPostingOwnerName();

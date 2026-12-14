@@ -4,7 +4,6 @@ import java.util.Objects;
 import jakarta.inject.Inject;
 
 import org.moera.node.domain.Domains;
-import org.moera.node.global.RequestContext;
 import org.moera.node.liberin.LiberinManager;
 import org.moera.node.liberin.model.NodeSettingsMetadataChangedLiberin;
 import org.springframework.stereotype.Component;
@@ -16,19 +15,16 @@ public class OptionsOperations {
     private Domains domains;
 
     @Inject
-    private RequestContext requestContext;
-
-    @Inject
     private LiberinManager liberinManager;
 
     public void reloadOptions() {
         domains.getAllDomainNames().stream()
-                .map(domains::getDomainOptions)
-                .filter(Objects::nonNull)
-                .forEach(options -> {
-                    options.reload();
-                    liberinManager.send(new NodeSettingsMetadataChangedLiberin().withNodeId(options.nodeId()));
-                });
+            .map(domains::getDomainOptions)
+            .filter(Objects::nonNull)
+            .forEach(options -> {
+                options.reload();
+                liberinManager.send(new NodeSettingsMetadataChangedLiberin().withNodeId(options.nodeId()));
+            });
     }
 
 }

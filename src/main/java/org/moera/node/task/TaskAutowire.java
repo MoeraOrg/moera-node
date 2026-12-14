@@ -12,7 +12,6 @@ import jakarta.inject.Inject;
 import org.moera.lib.util.LogUtil;
 import org.moera.node.config.Config;
 import org.moera.node.domain.Domains;
-import org.moera.node.global.RequestContext;
 import org.moera.node.global.UniversalContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -27,9 +26,6 @@ public class TaskAutowire {
 
     @Inject
     private Config config;
-
-    @Inject
-    private RequestContext requestContext;
 
     @Inject
     private UniversalContext universalContext;

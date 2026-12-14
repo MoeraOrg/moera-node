@@ -20,7 +20,7 @@ public class ClassPolicy implements AttributePolicy {
         }
 
         ClassMatcher notInPreview() {
-            this.notInPreview = true;
+            notInPreview = true;
             return this;
         }
 

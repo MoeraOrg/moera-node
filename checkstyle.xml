@@ -16,6 +16,7 @@
     <module name="FileTabCharacter">
         <property name="eachLine" value="true"/>
     </module>
+    <module name="LineEnding"/>
     <module name="LineLength">
         <property name="max" value="122"/>
     </module>
@@ -29,6 +30,7 @@
         <!-- Annotation -->
         <module name="AnnotationLocation"/>
         <module name="AnnotationUseStyle"/>
+        <module name="MissingOverrideOnRecordAccessor"/>
         <module name="PackageAnnotation"/>
 
         <!-- Blocks -->
@@ -47,19 +49,27 @@
         <!-- Coding -->
         <module name="DeclarationOrder"/>
         <module name="EqualsHashCode"/>
+        <module name="ExpressionOverBlockLambda"/>
         <module name="FallThrough"/>
         <module name="InnerAssignment"/>
         <module name="MultipleVariableDeclarations"/>
         <module name="OneStatementPerLine"/>
         <module name="PackageDeclaration"/>
+        <module name="PatternVariableAssignment"/>
+        <module name="RedundantThis"/>
         <module name="SimplifyBooleanExpression"/>
         <module name="StringLiteralEquality"/>
         <module name="UnnecessaryParentheses"/>
+        <module name="UnusedPrivateField"/>
 
         <!-- Imports -->
         <module name="AvoidStarImport"/>
         <module name="RedundantImport"/>
+        <module name="UnnecessaryFullyQualifiedType"/>
         <module name="UnusedImports"/>
+
+        <!-- Javadoc -->
+        <module name="JavadocParamOrder"/>
 
         <!-- Miscellaneous -->
         <module name="ArrayTypeStyle"/>

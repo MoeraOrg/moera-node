@@ -19,14 +19,14 @@ public class OcrSpaceRecognitionException extends OcrSpaceException {
     public OcrSpaceRecognitionException(OcrResult result, Throwable cause) {
         super(getMessage(result), cause);
 
-        this.ocrExitCode = result.getOcrExitCode();
-        this.isErroredOnProcessing = result.isErroredOnProcessing();
-        this.ocrErrorMessage = result.getErrorMessage();
-        this.ocrErrorDetails = result.getErrorDetails();
+        ocrExitCode = result.getOcrExitCode();
+        isErroredOnProcessing = result.isErroredOnProcessing();
+        ocrErrorMessage = result.getErrorMessage();
+        ocrErrorDetails = result.getErrorDetails();
         if (!ObjectUtils.isEmpty(result.getParsedResults())) {
-            this.fileExitCode = result.getParsedResults().getFirst().getFileParseExitCode();
-            this.fileErrorMessage = result.getParsedResults().getFirst().getErrorMessage();
-            this.fileErrorDetails = result.getParsedResults().getFirst().getErrorDetails();
+            fileExitCode = result.getParsedResults().getFirst().getFileParseExitCode();
+            fileErrorMessage = result.getParsedResults().getFirst().getErrorMessage();
+            fileErrorDetails = result.getParsedResults().getFirst().getErrorDetails();
         }
     }
 

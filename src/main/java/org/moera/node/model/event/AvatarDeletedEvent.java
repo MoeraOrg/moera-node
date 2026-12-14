@@ -17,8 +17,8 @@ public class AvatarDeletedEvent extends Event {
 
     public AvatarDeletedEvent(Avatar avatar) {
         super(EventType.AVATAR_DELETED, Scope.VIEW_PROFILE);
-        this.id = avatar.getId().toString();
-        this.mediaId = avatar.getMediaFile().getId();
+        id = avatar.getId().toString();
+        mediaId = avatar.getMediaFile().getId();
     }
 
     public String getId() {

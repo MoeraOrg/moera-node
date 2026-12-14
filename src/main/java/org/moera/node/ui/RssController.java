@@ -15,6 +15,9 @@ import com.rometools.rome.feed.synd.SyndFeed;
 import com.rometools.rome.feed.synd.SyndFeedImpl;
 import com.rometools.rome.feed.synd.SyndImage;
 import com.rometools.rome.feed.synd.SyndImageImpl;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import org.moera.lib.node.types.Scope;
 import org.moera.lib.node.types.principal.AccessCheckers;
 import org.moera.node.config.Config;
@@ -30,6 +33,7 @@ import org.moera.node.global.RequestContext;
 import org.moera.node.media.MediaUtil;
 import org.moera.node.model.AvatarImageUtil;
 import org.moera.node.util.Util;
+import org.springframework.http.MediaType;
 import org.springframework.util.ObjectUtils;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ResponseBody;
@@ -54,6 +58,10 @@ public class RssController {
     private StoryRepository storyRepository;
 
     @GetMapping("/rss")
+    @ApiResponse(
+        responseCode = "200",
+        content = @Content(mediaType = MediaType.APPLICATION_RSS_XML_VALUE, schema = @Schema(type = "string"))
+    )
     @Transactional
     @ResponseBody
     public SyndFeed rss() {

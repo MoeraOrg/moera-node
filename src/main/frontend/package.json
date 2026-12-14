@@ -2,6 +2,6 @@
   "name": "moera-node-frontend",
   "private": true,
   "devDependencies": {
-    "sass": "^1.97.3"
+    "sass": "^1.109.0"
   }
 }

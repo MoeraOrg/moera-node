@@ -29,14 +29,7 @@
                 <level>INFO</level>
             </filter>
             <filter class="ch.qos.logback.core.filter.EvaluatorFilter">
-                <evaluator>
-                    <expression>
-                        return mdc.get("rid") == null
-                            &amp;&amp; !logger.endsWith(".NamingClient")
-                            &amp;&amp; !logger.endsWith(".EventManager")
-                            &amp;&amp; !logger.endsWith(".NotificationSender");
-                    </expression>
-                </evaluator>
+                <evaluator class="org.moera.node.global.ConsoleEventEvaluator"/>
                 <OnMismatch>DENY</OnMismatch>
                 <OnMatch>NEUTRAL</OnMatch>
             </filter>
@@ -56,7 +49,7 @@
         <file>${LOG_FILE_INFO}</file>
         <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
             <cleanHistoryOnStart>false</cleanHistoryOnStart>
-            <fileNamePattern>${LOG_FILE_INFO}.%d{yyyy-MM-dd}.%i.gz}</fileNamePattern>
+            <fileNamePattern>${LOG_FILE_INFO}.%d{yyyy-MM-dd}.%i.gz</fileNamePattern>
             <maxFileSize>100MB</maxFileSize>
             <maxHistory>7</maxHistory>
             <totalSizeCap>0</totalSizeCap>
@@ -69,7 +62,7 @@
         <file>${LOG_FILE_DEBUG}</file>
         <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
             <cleanHistoryOnStart>false</cleanHistoryOnStart>
-            <fileNamePattern>${LOG_FILE_DEBUG}.%d{yyyy-MM-dd}.%i.gz}</fileNamePattern>
+            <fileNamePattern>${LOG_FILE_DEBUG}.%d{yyyy-MM-dd}.%i.gz</fileNamePattern>
             <maxFileSize>100MB</maxFileSize>
             <maxHistory>3</maxHistory>
             <totalSizeCap>0</totalSizeCap>
