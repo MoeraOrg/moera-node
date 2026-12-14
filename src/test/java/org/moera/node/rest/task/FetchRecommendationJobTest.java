@@ -50,6 +50,7 @@ class FetchRecommendationJobTest {
     void setUp() throws MoeraNodeException {
         Options options = mock(Options.class);
         when(options.getString("recommendations.source")).thenReturn("search");
+        when(options.getString("recommendations.language.accepted")).thenReturn("en,pl");
         UniversalContext context = mock(UniversalContext.class);
         when(context.getOptions()).thenReturn(options);
         NodeApi nodeApi = mock(NodeApi.class);
@@ -60,11 +61,12 @@ class FetchRecommendationJobTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"1, 6", "5, 10", "20, 40"})
-    void requestsTwiceTheLimitAndAtLeastFiveExtra(int limit, int requestLimit) throws MoeraNodeException {
-        execute(limit);
+    @CsvSource({"news, 1, 6", "news, 5, 10", "explore, 20, 40"})
+    void requestsExtraCandidatesInAcceptedLanguages(String feed, int limit, int requestLimit) throws MoeraNodeException {
+        ReflectionTestUtils.setField(job, "parameters", new FetchRecommendationJob.Parameters(feed, limit));
+        job.execute();
 
-        verify(search).getRecommendedPostings(Feed.NEWS, null, requestLimit);
+        verify(search).getRecommendedPostings(feed, null, requestLimit, "en,pl");
     }
 
     @Test
@@ -118,7 +120,7 @@ class FetchRecommendationJobTest {
     }
 
     private void recommendations(RecommendedPostingInfo... recommendations) throws MoeraNodeException {
-        when(search.getRecommendedPostings(eq(Feed.NEWS), isNull(), anyInt())).thenReturn(recommendations);
+        when(search.getRecommendedPostings(eq(Feed.NEWS), isNull(), anyInt(), eq("en,pl"))).thenReturn(recommendations);
     }
 
     private List<String> pickedPostingIds(int count) {

@@ -91,7 +91,7 @@ public class RecommendationLanguageOperations {
         }
     }
 
-    private static Set<String> acceptedLanguages(Options options) {
+    static Set<String> acceptedLanguages(Options options) {
         return new LinkedHashSet<>(
             Arrays.asList(
                 StringUtils.tokenizeToStringArray(options.getString("recommendations.language.accepted"), ",")

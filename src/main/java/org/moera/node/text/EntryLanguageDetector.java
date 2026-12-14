@@ -1,5 +1,7 @@
 package org.moera.node.text;
 
+import java.util.Arrays;
+import java.util.List;
 import java.util.Objects;
 
 import com.github.pemistahl.lingua.api.Language;
@@ -24,6 +26,10 @@ public class EntryLanguageDetector {
     };
 
     private final LanguageDetector detector = LanguageDetectorBuilder.fromLanguages(SUPPORTED_LANGUAGES).build();
+
+    public static List<String> supportedLanguageCodes() {
+        return Arrays.stream(SUPPORTED_LANGUAGES).map(Language::getIsoCode639_1).map(Object::toString).toList();
+    }
 
     public String detectEncoded(String encodedBody) {
         if (!StringUtils.hasText(encodedBody)) {

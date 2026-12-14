@@ -25,11 +25,11 @@ public class InitialRecommendation {
     @Size(max = 40)
     private String postingId;
 
-    @NotNull
-    private Timestamp createdAt = Util.now();
+    @Size(max = 2)
+    private String language;
 
     @NotNull
-    private Timestamp deadline;
+    private Timestamp createdAt = Util.now();
 
     public UUID getId() {
         return id;
@@ -55,20 +55,20 @@ public class InitialRecommendation {
         this.postingId = postingId;
     }
 
+    public String getLanguage() {
+        return language;
+    }
+
+    public void setLanguage(String language) {
+        this.language = language;
+    }
+
     public Timestamp getCreatedAt() {
         return createdAt;
     }
 
     public void setCreatedAt(Timestamp createdAt) {
         this.createdAt = createdAt;
-    }
-
-    public Timestamp getDeadline() {
-        return deadline;
-    }
-
-    public void setDeadline(Timestamp deadline) {
-        this.deadline = deadline;
     }
 
 }

@@ -49,14 +49,16 @@ public class FetchRecommendationJob extends Job<FetchRecommendationJob.Parameter
 
     @Override
     protected void execute() throws MoeraNodeException {
-        String sourceNode = universalContext.getOptions().getString("recommendations.source");
-        boolean safe = universalContext.getOptions().getBool("recommendations.safe");
-        String sheriffName = safe ? universalContext.getOptions().getString("recommendations.sheriff") : null;
+        var options = getOptions();
+        String sourceNode = options.getString("recommendations.source");
+        boolean safe = options.getBool("recommendations.safe");
+        String sheriffName = safe ? options.getString("recommendations.sheriff") : null;
+        String languages = options.getString("recommendations.language.accepted");
         int limit = parameters.limit;
         int requestLimit = Math.clamp(Math.max(2L * limit, limit + 5L), Integer.MIN_VALUE, Integer.MAX_VALUE);
         RecommendedPostingInfo[] recommendations = nodeApi
             .at(sourceNode, generateCarte(sourceNode, Scope.IDENTIFY))
-            .getRecommendedPostings(parameters.feedName, sheriffName, requestLimit);
+            .getRecommendedPostings(parameters.feedName, sheriffName, requestLimit, languages);
 
         if (ObjectUtils.isEmpty(recommendations)) {
             log.info("No recommendations received");

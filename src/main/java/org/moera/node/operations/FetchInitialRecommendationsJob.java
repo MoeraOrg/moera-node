@@ -1,8 +1,5 @@
 package org.moera.node.operations;
 
-import java.sql.Timestamp;
-import java.time.Duration;
-import java.time.Instant;
 import java.util.UUID;
 import jakarta.inject.Inject;
 
@@ -15,6 +12,7 @@ import org.moera.node.data.InitialRecommendationRepository;
 import org.moera.node.media.MediaManager;
 import org.moera.node.option.OptionsMetadata;
 import org.moera.node.task.Job;
+import org.moera.node.text.EntryLanguageDetector;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.util.ObjectUtils;
@@ -23,7 +21,7 @@ import tools.jackson.databind.ObjectMapper;
 public class FetchInitialRecommendationsJob
         extends Job<FetchInitialRecommendationsJob.Parameters, FetchInitialRecommendationsJob.State> {
 
-    public record Parameters() {
+    public record Parameters(String language) {
     }
 
     public static class State {
@@ -48,7 +46,7 @@ public class FetchInitialRecommendationsJob
     }
 
     private static final int BATCH_SIZE = 10;
-    private static final Duration TTL = Duration.ofDays(30);
+    private static final int MAX_PER_LANGUAGE = 250;
 
     private static final Logger log = LoggerFactory.getLogger(FetchInitialRecommendationsJob.class);
 
@@ -63,6 +61,7 @@ public class FetchInitialRecommendationsJob
 
     public FetchInitialRecommendationsJob() {
         state = new State();
+        setMaxParallel(1); // different languages may return the same postings with unknown language
     }
 
     @Override
@@ -77,54 +76,76 @@ public class FetchInitialRecommendationsJob
 
     @Override
     protected void execute() throws MoeraNodeException {
-        String sourceNode = optionsMetadata.getDefaultString("recommendations.source");
-        boolean safe = optionsMetadata.getDefaultBool("recommendations.safe");
-        String sheriffName = safe ? optionsMetadata.getDefaultString("recommendations.sheriff") : null;
+        if (parameters.language == null) {
+            // Superseded by per-language jobs after upgrade.
+            return;
+        }
+
+        if (state.recommendations == null) {
+            String sourceNode = optionsMetadata.getDefaultString("recommendations.source");
+            boolean safe = optionsMetadata.getDefaultBool("recommendations.safe");
+            String sheriffName = safe ? optionsMetadata.getDefaultString("recommendations.sheriff") : null;
+            state.recommendations = nodeApi
+                .at(sourceNode)
+                .getRecommendedPostings(null, sheriffName, BATCH_SIZE, parameters.language);
+            if (ObjectUtils.isEmpty(state.recommendations)) {
+                log.info("No recommendations received for {}", parameters.language);
+                return;
+            }
+            checkpoint();
+        }
+
         int maxSize = Math.min(
             optionsMetadata.getDefaultInt("media.max-size"),
             optionsMetadata.getDefaultInt("posting.media.max-size")
         );
-
-        state.recommendations = nodeApi
-            .at(sourceNode)
-            .getRecommendedPostings(null, sheriffName, BATCH_SIZE);
-
-        if (ObjectUtils.isEmpty(state.recommendations)) {
-            log.info("No recommendations received");
-            return;
-        }
-
-        checkpoint();
-
         for (RecommendedPostingInfo recommendation : state.recommendations) {
             String nodeName = recommendation.getNodeName();
             String postingId = recommendation.getPostingId();
+            String language = recommendation.getLanguage();
             log.info("Recommended posting {} at node {}", postingId, nodeName);
 
-            InitialRecommendation record = tx.executeRead(() ->
+            InitialRecommendation existing = tx.executeRead(() ->
                 initialRecommendationRepository
                     .findByNodeNameAndPostingId(nodeName, postingId)
                     .orElse(null)
             );
-            if (record != null) {
+            if (existing != null) {
+                if (language != null && !language.equals(existing.getLanguage())) {
+                    save(existing, language);
+                }
                 continue;
             }
 
             PostingInfo postingInfo = nodeApi
                 .at(nodeName)
                 .getPosting(postingId, false);
-            for (MediaAttachment attach : postingInfo.getMedia()) {
-                mediaManager.downloadPrivateMediaForCaching(nodeName, null, attach.getMedia(), maxSize);
+            if (postingInfo.getMedia() != null) {
+                for (MediaAttachment attach : postingInfo.getMedia()) {
+                    mediaManager.downloadPrivateMediaForCaching(nodeName, null, attach.getMedia(), maxSize);
+                }
             }
 
-            record = new InitialRecommendation();
+            var record = new InitialRecommendation();
             record.setId(UUID.randomUUID());
             record.setNodeName(nodeName);
             record.setPostingId(postingId);
-            record.setDeadline(Timestamp.from(Instant.now().plus(TTL)));
-            InitialRecommendation savedRecord = record;
-            tx.executeWrite(() -> initialRecommendationRepository.save(savedRecord));
+            save(record, language);
         }
+    }
+
+    private void save(InitialRecommendation record, String language) {
+        record.setLanguage(language);
+        tx.executeWrite(() -> {
+            initialRecommendationRepository.save(record);
+            if (language != null) {
+                initialRecommendationRepository.deleteExcess(language, MAX_PER_LANGUAGE);
+            }
+            var full = initialRecommendationRepository.findFullLanguages(MAX_PER_LANGUAGE);
+            if (full.containsAll(EntryLanguageDetector.supportedLanguageCodes())) {
+                initialRecommendationRepository.deleteExcess(null, MAX_PER_LANGUAGE);
+            }
+        });
     }
 
 }

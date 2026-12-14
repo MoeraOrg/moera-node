@@ -61,7 +61,10 @@ public class PopulateNewsfeedJob extends Job<PopulateNewsfeedJob.Parameters, Obj
             fail();
         }
 
-        List<InitialRecommendation> all = tx.executeRead(() -> initialRecommendationRepository.findAllBackwards());
+        var languages = RecommendationLanguageOperations.acceptedLanguages(getOptions());
+        List<InitialRecommendation> all = tx.executeRead(() ->
+            initialRecommendationRepository.findAllBackwards(languages)
+        );
         all.stream().map(r -> createPick(r, Feed.NEWS)).forEach(pickerPool::pick);
         all.stream().map(r -> createPick(r, Feed.EXPLORE)).forEach(pickerPool::pick);
     }

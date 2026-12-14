@@ -39,9 +39,19 @@ update existing registrations.
 Feed seeding excludes this node's originals, duplicate original identities, and publications already in the destination
 feed; a cached posting without that publication remains eligible.
 
-The node selects feed recommendations locally from candidates supplied by the configured search service. For each
-selected posting it submits a pick and reports acceptance to the service.
-See [FetchRecommendationJob](../../src/main/java/org/moera/node/rest/task/FetchRecommendationJob.java).
+Hosted nodes share a cache of initial recommendations from the search service.
+[Refresh](../../src/main/java/org/moera/node/operations/InitialRecommendationOperations.java) checks freshness and
+requests candidates separately for each supported language. The service can return postings of unknown language in
+any batch, so [fetch jobs](../../src/main/java/org/moera/node/operations/FetchInitialRecommendationsJob.java) run
+serially and deduplicate by source node and posting ID. The cache keeps the newest recommendations for each
+reported language. It retains all postings of unknown language until every supported language reaches its limit.
+Only then does the same limit apply separately to postings of unknown language.
+
+[Initial picks](../../src/main/java/org/moera/node/operations/PopulateNewsfeedJob.java) for News and Explore include
+only postings in the hosted node's accepted languages or with unknown language.
+[Periodic fetches](../../src/main/java/org/moera/node/rest/task/FetchRecommendationJob.java) send the accepted
+languages to the search service. The node selects candidates locally, submits a pick for each selection and reports
+acceptance to the service.
 
 [PickerPool](../../src/main/java/org/moera/node/picker/PickerPool.java) persists fetch/refresh intent and runs a
 [Picker](../../src/main/java/org/moera/node/picker/Picker.java) per local-node/peer direction. Picks retain target,

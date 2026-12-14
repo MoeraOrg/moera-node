@@ -9,8 +9,8 @@ import jakarta.inject.Inject;
 import org.moera.node.data.InitialRecommendationRepository;
 import org.moera.node.global.RequestCounter;
 import org.moera.node.task.Jobs;
+import org.moera.node.text.EntryLanguageDetector;
 import org.moera.node.util.Transaction;
-import org.moera.node.util.Util;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -51,13 +51,17 @@ public class InitialRecommendationOperations {
 
         try (var ignored = requestCounter.allot()) {
             log.info("Refreshing initial recommendations");
-            tx.executeWrite(() -> initialRecommendationRepository.deleteExpired(Util.now()));
-            Timestamp lastAt = tx.executeRead(() -> initialRecommendationRepository.findLastCreatedAt());
-            if (lastAt != null && lastAt.toInstant().isAfter(Instant.now().minus(1, ChronoUnit.DAYS))) {
-                log.info("Initial recommendations are fresh, skipping this time");
-                return;
+            Timestamp since = Timestamp.from(Instant.now().minus(1, ChronoUnit.DAYS));
+            var fresh = tx.executeRead(() -> initialRecommendationRepository.findFreshLanguages(since));
+            for (String language : EntryLanguageDetector.supportedLanguageCodes()) {
+                if (fresh.contains(language)) {
+                    continue;
+                }
+                var parameters = new FetchInitialRecommendationsJob.Parameters(language);
+                if (!jobs.isRunning(FetchInitialRecommendationsJob.class, parameters::equals)) {
+                    jobs.run(FetchInitialRecommendationsJob.class, parameters);
+                }
             }
-            jobs.run(FetchInitialRecommendationsJob.class, new FetchInitialRecommendationsJob.Parameters());
         }
     }
 
