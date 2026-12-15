@@ -17,7 +17,7 @@ class TextDirectionProcessor extends HtmlStreamEventReceiverWrapper {
     @Override
     public void openTag(String elementName, List<String> attrs) {
         switch (elementName) {
-            case "p", "h1", "h2", "h3", "h4", "h5", "h6", "figcaption", "summary" ->
+            case "p", "blockquote", "h1", "h2", "h3", "h4", "h5", "h6", "figcaption", "summary" ->
                 super.openTag(elementName, withDirection(attrs, "auto"));
             case "pre" -> super.openTag(elementName, withDirection(attrs, "ltr"));
             case "ol", "ul" -> {
