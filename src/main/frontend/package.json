@@ -3,5 +3,8 @@
   "private": true,
   "devDependencies": {
     "sass": "^1.109.0"
+  },
+  "allowScripts": {
+    "@parcel/watcher": false
   }
 }
