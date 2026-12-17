@@ -293,7 +293,7 @@ public class Domains {
     }
 
     private void populateDomain(UUID nodeId) {
-        initialRecommendationOperations.populateNewsfeed(nodeId);
+        initialRecommendationOperations.populateFeeds(nodeId);
     }
 
     public void deleteDomain(String name) {

@@ -72,16 +72,7 @@ class StringOptionTypeTest {
     @ParameterizedTest
     @CsvSource({"recommendations.source,", "search.known, ','"})
     void nodeNameModifiersAreAvailableInOptionsAndApiMetadata(String optionName, String separator) throws Exception {
-        ObjectMapper yamlMapper = new ObjectMapper(new YAMLFactory());
-        List<SettingDescriptor> descriptors;
-        try (InputStream input = getClass().getResourceAsStream("/options.yaml")) {
-            descriptors = yamlMapper.readValue(input, new TypeReference<>() {
-            });
-        }
-        SettingDescriptor descriptor = descriptors.stream()
-            .filter(option -> optionName.equals(option.getName()))
-            .findFirst()
-            .orElseThrow();
+        SettingDescriptor descriptor = descriptor(optionName);
         assertNotNull(descriptor.getModifiers());
 
         StringOptionTypeModifiers parsed = optionType.parseTypeModifiers(descriptor.getModifiers());
@@ -94,6 +85,26 @@ class StringOptionTypeTest {
         JsonNode expectedSeparator = separator != null ? jsonMapper.valueToTree(separator) : null;
         assertTrue(modifiers.path("nodeName").asBoolean());
         assertEquals(expectedSeparator, modifiers.get("separator"));
+    }
+
+    @Test
+    void acceptedRecommendationLanguagesAreInternal() throws Exception {
+        var descriptor = descriptor("recommendations.language.accepted");
+        assertTrue(descriptor.getInternal());
+        assertEquals("en", descriptor.getDefaultValue());
+    }
+
+    private static SettingDescriptor descriptor(String optionName) throws Exception {
+        ObjectMapper yamlMapper = new ObjectMapper(new YAMLFactory());
+        List<SettingDescriptor> descriptors;
+        try (InputStream input = StringOptionTypeTest.class.getResourceAsStream("/options.yaml")) {
+            descriptors = yamlMapper.readValue(input, new TypeReference<>() {
+            });
+        }
+        return descriptors.stream()
+            .filter(option -> optionName.equals(option.getName()))
+            .findFirst()
+            .orElseThrow();
     }
 
     private static StringOptionTypeModifiers modifiers(Boolean nodeName, String separator) {

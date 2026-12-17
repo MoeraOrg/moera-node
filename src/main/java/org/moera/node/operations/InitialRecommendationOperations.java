@@ -3,11 +3,15 @@ package org.moera.node.operations;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.UUID;
 import jakarta.inject.Inject;
 
 import org.moera.node.data.InitialRecommendationRepository;
+import org.moera.node.domain.Domains;
 import org.moera.node.global.RequestCounter;
+import org.moera.node.option.Options;
 import org.moera.node.task.Jobs;
 import org.moera.node.text.EntryLanguageDetector;
 import org.moera.node.util.Transaction;
@@ -25,6 +29,9 @@ public class InitialRecommendationOperations {
     private RequestCounter requestCounter;
 
     @Inject
+    private Domains domains;
+
+    @Inject
     private InitialRecommendationRepository initialRecommendationRepository;
 
     @Inject
@@ -33,14 +40,39 @@ public class InitialRecommendationOperations {
     @Inject
     private Jobs jobs;
 
-    public void populateNewsfeed(UUID nodeId) {
+    public void populateFeeds(UUID nodeId) {
         try {
             jobs.waitReady();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return;
         }
-        jobs.run(PopulateNewsfeedJob.class, new PopulateNewsfeedJob.Parameters(), nodeId);
+
+        var languages = RecommendationLanguageOperations.acceptedLanguages(domains.getDomainOptionsOrDefault(nodeId));
+        jobs.run(PopulateFeedsJob.class, new PopulateFeedsJob.Parameters(languages, true), nodeId);
+    }
+
+    public void populateFeeds(Options options, Collection<String> languages) {
+        var supported = EntryLanguageDetector.supportedLanguageCodes();
+        var accepted = new LinkedHashSet<String>();
+        for (String language : languages) {
+            if (language != null && supported.contains(language)) {
+                accepted.add(language);
+            }
+        }
+        if (accepted.isEmpty()) {
+            accepted.add("en");
+        }
+
+        options.runInWriteTransaction(tx, opt -> {
+            var previous = RecommendationLanguageOperations.acceptedLanguages(opt);
+            opt.set("recommendations.language.accepted", String.join(",", accepted));
+            var added = accepted.stream().filter(language -> !previous.contains(language)).toList();
+            if (!added.isEmpty()) {
+                var parameters = new PopulateFeedsJob.Parameters(added, false);
+                jobs.runAfterCommit(PopulateFeedsJob.class, parameters, opt.nodeId());
+            }
+        });
     }
 
     @Scheduled(fixedDelayString = "PT1H")

@@ -15,10 +15,10 @@ public interface InitialRecommendationRepository extends JpaRepository<InitialRe
 
     @Query("""
         select ir from InitialRecommendation ir
-        where ir.language is null or ir.language in ?1
+        where ir.language in ?1 or (?2 = true and ir.language is null)
         order by ir.createdAt desc, ir.id desc
         """)
-    List<InitialRecommendation> findAllBackwards(Collection<String> languages);
+    List<InitialRecommendation> findAllBackwards(Collection<String> languages, boolean includeUnknown);
 
     @Query("select ir from InitialRecommendation ir where ir.nodeName = ?1 and ir.postingId = ?2")
     Optional<InitialRecommendation> findByNodeNameAndPostingId(String nodeName, String postingId);

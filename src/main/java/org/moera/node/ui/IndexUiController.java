@@ -78,6 +78,7 @@ public class IndexUiController {
                 Disallow: /moera/instants
                 Disallow: /moera/mnemonic
                 Disallow: /moera/news
+                Disallow: /moera/recommendation-languages
                 Disallow: /moera/search
                 Disallow: /moera/settings
                 Disallow: /moera/signup

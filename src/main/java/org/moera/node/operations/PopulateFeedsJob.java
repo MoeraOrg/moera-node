@@ -1,5 +1,6 @@
 package org.moera.node.operations;
 
+import java.util.Collection;
 import java.util.List;
 import jakarta.inject.Inject;
 
@@ -15,12 +16,12 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import tools.jackson.databind.ObjectMapper;
 
-public class PopulateNewsfeedJob extends Job<PopulateNewsfeedJob.Parameters, Object> {
+public class PopulateFeedsJob extends Job<PopulateFeedsJob.Parameters, Object> {
 
-    public record Parameters() {
+    public record Parameters(Collection<String> languages, boolean includeUnknown) {
     }
 
-    private static final Logger log = LoggerFactory.getLogger(PopulateNewsfeedJob.class);
+    private static final Logger log = LoggerFactory.getLogger(PopulateFeedsJob.class);
 
     @Inject
     private InitialRecommendationRepository initialRecommendationRepository;
@@ -28,7 +29,7 @@ public class PopulateNewsfeedJob extends Job<PopulateNewsfeedJob.Parameters, Obj
     @Inject
     private PickerPool pickerPool;
 
-    public PopulateNewsfeedJob() {
+    public PopulateFeedsJob() {
         retryCount(120, "PT5S");
     }
 
@@ -61,9 +62,8 @@ public class PopulateNewsfeedJob extends Job<PopulateNewsfeedJob.Parameters, Obj
             fail();
         }
 
-        var languages = RecommendationLanguageOperations.acceptedLanguages(getOptions());
         List<InitialRecommendation> all = tx.executeRead(() ->
-            initialRecommendationRepository.findAllBackwards(languages)
+            initialRecommendationRepository.findAllBackwards(parameters.languages(), parameters.includeUnknown())
         );
         all.stream().map(r -> createPick(r, Feed.NEWS)).forEach(pickerPool::pick);
         all.stream().map(r -> createPick(r, Feed.EXPLORE)).forEach(pickerPool::pick);

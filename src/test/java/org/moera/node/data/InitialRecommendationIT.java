@@ -58,14 +58,16 @@ class InitialRecommendationIT {
 
                 assertThat(repository.findFreshLanguages(Timestamp.valueOf("2024-12-31 00:00:00")))
                     .containsExactly("en");
-                assertThat(repository.findAllBackwards(List.of())).hasSize(251)
+                assertThat(repository.findAllBackwards(List.of(), true)).hasSize(251)
                     .extracting(InitialRecommendation::getPostingId)
                     .startsWith("new-unknown", "unknown250").endsWith("unknown1");
-                assertThat(repository.findAllBackwards(List.of("en"))).hasSize(501)
+                assertThat(repository.findAllBackwards(List.of("en"), true)).hasSize(501)
                     .extracting(InitialRecommendation::getPostingId)
                     .startsWith("new-unknown", "new").doesNotContain("en1", "old");
-                assertThat(repository.findAllBackwards(List.of("en", "pl"))).hasSize(502)
+                assertThat(repository.findAllBackwards(List.of("en", "pl"), true)).hasSize(502)
                     .extracting(InitialRecommendation::getPostingId).endsWith("old");
+                assertThat(repository.findAllBackwards(List.of("pl"), false))
+                    .extracting(InitialRecommendation::getPostingId).containsExactly("old");
 
                 em.createNativeQuery("""
                     insert into initial_recommendations (id, node_name, posting_id, language, created_at)
@@ -76,7 +78,7 @@ class InitialRecommendationIT {
                 save(repository, "last", "pl", "2025-01-03 00:00:00");
                 assertThat(repository.findFullLanguages(250)).containsExactlyInAnyOrder("en", "he", "pl", "ru", "uk");
                 repository.deleteExcess(null, 250);
-                assertThat(repository.findAllBackwards(List.of())).hasSize(250)
+                assertThat(repository.findAllBackwards(List.of(), true)).hasSize(250)
                     .extracting(InitialRecommendation::getPostingId)
                     .startsWith("new-unknown", "unknown250").endsWith("unknown2");
             });

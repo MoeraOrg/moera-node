@@ -26,6 +26,7 @@ import com.querydsl.core.types.dsl.StringExpression;
 import com.querydsl.jpa.impl.JPAQueryFactory;
 import org.moera.lib.node.types.BlockedOperation;
 import org.moera.lib.node.types.FeedInfo;
+import org.moera.lib.node.types.FeedPopulation;
 import org.moera.lib.node.types.FeedSliceInfo;
 import org.moera.lib.node.types.FeedStatus;
 import org.moera.lib.node.types.FeedStatusChange;
@@ -66,6 +67,7 @@ import org.moera.node.model.StoryInfoUtil;
 import org.moera.node.operations.BlockedByUserOperations;
 import org.moera.node.operations.BlockedUserOperations;
 import org.moera.node.operations.EntryOperations;
+import org.moera.node.operations.InitialRecommendationOperations;
 import org.moera.node.operations.MediaAttachmentsProvider;
 import org.moera.node.operations.PostingOperations;
 import org.moera.node.operations.PostingInfoOperations;
@@ -81,6 +83,7 @@ import org.springframework.util.ObjectUtils;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -118,6 +121,9 @@ public class FeedController {
     private EntryOperations entryOperations;
 
     @Inject
+    private InitialRecommendationOperations initialRecommendationOperations;
+
+    @Inject
     private BlockedUserOperations blockedUserOperations;
 
     @Inject
@@ -144,6 +150,17 @@ public class FeedController {
             .peek(this::fillFeedTotals)
             .peek(fi -> FeedInfoUtil.fillSheriffs(fi, requestContext.getOptions()))
             .collect(Collectors.toList());
+    }
+
+    @PostMapping("/populate")
+    @Admin(Scope.UPDATE_FEEDS)
+    public Result populate(@RequestBody FeedPopulation population) {
+        log.info("POST /feeds/populate");
+
+        population.validate();
+        initialRecommendationOperations.populateFeeds(requestContext.getOptions(), population.getLanguages());
+
+        return Result.OK;
     }
 
     @GetMapping("/{feedName}")

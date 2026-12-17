@@ -26,6 +26,7 @@ import org.moera.node.picker.PickerPool;
 import org.moera.node.task.Jobs;
 import org.moera.node.util.Transaction;
 import org.springframework.test.util.ReflectionTestUtils;
+import tools.jackson.databind.ObjectMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -106,20 +107,23 @@ class InitialRecommendationOperationsTest {
         verify(author, never()).getPosting("legacy", false);
     }
 
-    @Test
-    void bothInitialFeedsUseTheAcceptedLanguagesOfTheLocalNode() throws MoeraNodeException {
-        var job = new PopulateNewsfeedJob();
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void populatesBothFeedsUsingThePersistedLanguages(boolean includeUnknown) throws MoeraNodeException {
+        var job = new PopulateFeedsJob();
+        var mapper = new ObjectMapper();
+        var parameters = new PopulateFeedsJob.Parameters(List.of("uk"), includeUnknown);
+        job.setParameters(mapper.writeValueAsString(parameters), mapper);
         var context = mock(UniversalContext.class);
         var options = mock(Options.class);
         var pickerPool = mock(PickerPool.class);
         when(context.nodeName()).thenReturn("reader_0");
         when(context.getOptions()).thenReturn(options);
         when(options.getString("naming.operation.status")).thenReturn("succeeded");
-        when(options.getString("recommendations.language.accepted")).thenReturn("en, pl");
         var record = new InitialRecommendation();
         record.setNodeName("author_0");
         record.setPostingId("posting");
-        when(repository.findAllBackwards(Set.of("en", "pl"))).thenReturn(List.of(record));
+        when(repository.findAllBackwards(List.of("uk"), includeUnknown)).thenReturn(List.of(record));
         ReflectionTestUtils.setField(job, "tx", new Transaction());
         ReflectionTestUtils.setField(job, "universalContext", context);
         ReflectionTestUtils.setField(job, "initialRecommendationRepository", repository);
@@ -128,6 +132,7 @@ class InitialRecommendationOperationsTest {
         job.execute();
 
         var picks = ArgumentCaptor.forClass(Pick.class);
+        verify(options, never()).getString("recommendations.language.accepted");
         verify(pickerPool, times(2)).pick(picks.capture());
         assertThat(picks.getAllValues()).extracting(Pick::getFeedName).containsExactly(Feed.NEWS, Feed.EXPLORE);
     }

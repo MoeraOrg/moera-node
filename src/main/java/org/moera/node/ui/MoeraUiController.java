@@ -156,6 +156,16 @@ public class MoeraUiController {
             + UniversalLocation.redirectTo(requestContext.nodeName(), null, "/profile/email-verified", null, null);
     }
 
+    @RequestMapping(
+        method = {RequestMethod.GET, RequestMethod.HEAD},
+        path = "/recommendation-languages",
+        produces = "text/html"
+    )
+    @VirtualPage
+    public String recommendationLanguages(Model model) {
+        return openClient("Languages of Recommended Posts", model);
+    }
+
     @RequestMapping(method = {RequestMethod.GET, RequestMethod.HEAD}, path = "/search", produces = "text/html")
     @VirtualPage
     public String search(Model model) {

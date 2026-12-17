@@ -47,8 +47,16 @@ serially and deduplicate by source node and posting ID. The cache keeps the newe
 reported language. It retains all postings of unknown language until every supported language reaches its limit.
 Only then does the same limit apply separately to postings of unknown language.
 
-[Initial picks](../../src/main/java/org/moera/node/operations/PopulateNewsfeedJob.java) for News and Explore include
-only postings in the hosted node's accepted languages or with unknown language.
+At [domain creation](../../src/main/java/org/moera/node/domain/Domains.java), the server looks up the accepted
+languages by node ID before scheduling the
+[initial job](../../src/main/java/org/moera/node/operations/PopulateFeedsJob.java) for News and Explore.
+This first job also includes postings of unknown language.
+
+An explicit [language selection](../../src/main/java/org/moera/node/rest/FeedController.java) replaces the accepted
+languages with the supported subset, defaulting to English. The same transaction queues a job only for newly added
+languages. Each job uses the languages it received when scheduled, including on retries, and can run alongside
+other population jobs.
+
 [Periodic fetches](../../src/main/java/org/moera/node/rest/task/FetchRecommendationJob.java) send the accepted
 languages to the search service. The node selects candidates locally, submits a pick for each selection and reports
 acceptance to the service.

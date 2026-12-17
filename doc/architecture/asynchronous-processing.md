@@ -58,7 +58,7 @@ See [RecommendationOperations](../../src/main/java/org/moera/node/operations/Rec
 
 Recommendation languages from local activity are saved with the originating write. Remote jobs save the detected
 language after the peer succeeds. The email option hook saves updated language preferences after the settings
-transaction commits. Updates merge into the node's accepted-language option, and the preferred language follows the
+transaction commits. These updates add to the node's accepted languages. The preferred language follows the
 current email setting in `Options`. Republishing a post also records its language once it is published. The
 [one-time backfill][language-backfill] scans current posting revisions in the node's Timeline, including republished
 posts, and clears the upgrade marker after saving its languages.
