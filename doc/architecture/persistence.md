@@ -19,10 +19,14 @@ A comment's parent is its posting. An original has no `receiverName`; a picked c
 node and entry/revision IDs. Authorship is separate: a remotely authored entry can be an original received here.
 
 [PostingOperations](../../src/main/java/org/moera/node/operations/PostingOperations.java) and `CommentOperations` own
-revision creation, restoration, and soft deletion; retention cleanup performs physical deletion later. An unsigned
-latest revision can be replaced rather than retained as signed history. Sanitized HTML and derived OCR text must not
-replace the body covered by a signature. Draft update/deletion use the same tenant-scoped row lock, preventing an
-update from attaching media after deletion wins.
+revision creation, restoration, and soft deletion. An unsigned latest revision can be replaced. Sanitized HTML
+and derived OCR text must not replace the body covered by a signature. Draft updates and deletions use the same
+tenant-scoped row lock, preventing an update from attaching media after deletion wins.
+
+[DeletedPostingController](../../src/main/java/org/moera/node/rest/DeletedPostingController.java) fixes the retention
+cutoff at the start of each run and physically deletes expired postings in batches. Each batch commits separately,
+releasing locks acquired by cascading deletes. If a batch fails, earlier batches stay committed and the next run
+retries the remaining postings.
 
 ### Revision timestamp discrepancy
 

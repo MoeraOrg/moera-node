@@ -61,6 +61,7 @@ import org.moera.node.operations.PostingInfoOperations;
 import org.moera.node.operations.StoryOperations;
 import org.moera.node.option.Options;
 import org.moera.node.picker.PickerPool;
+import org.moera.node.rest.DeletedPostingController;
 import org.moera.node.rest.FeedController;
 import org.moera.node.rest.StoryController;
 import org.moera.node.task.Jobs;
@@ -881,6 +882,49 @@ class LinkedEntryIT {
             .map(Entry::getId).collect(Collectors.toSet()));
     }
 
+    @Test
+    void purgeCommitsExpiredPostingsInBatchesAndPreservesLinksFromRetainedPostings() {
+        UUID linkId = transaction.execute(status -> {
+            Posting source = posting(nodeId);
+            source.setDeadline(Util.farFuture());
+            for (int i = 0; i < 200; i++) {
+                expiredPosting();
+            }
+            return link(source, expiredPosting()).getId();
+        });
+        var remaining = new ArrayList<Long>();
+        UniversalContext context = mock(UniversalContext.class);
+        doAnswer(invocation -> {
+            remaining.add(entityManager.createQuery("""
+                select count(p) from Posting p where p.nodeId = ?1 and p.deadline < ?2
+                """, Long.class).setParameter(1, nodeId).setParameter(2, Util.now()).getSingleResult());
+            return null;
+        }).when(context).commitLiberins();
+        var controller = new DeletedPostingController();
+        ReflectionTestUtils.setField(controller, "requestCounter", mock(RequestCounter.class));
+        ReflectionTestUtils.setField(controller, "postingRepository", postingRepository);
+        ReflectionTestUtils.setField(controller, "tx", createTransaction(context));
+
+        controller.purgeExpired();
+
+        assertEquals(List.of(101L, 1L, 0L), remaining);
+        assertNull(linkedEntryRepository.findById(linkId).orElseThrow().getLinkedEntry());
+    }
+
+    private Posting expiredPosting() {
+        Posting posting = posting(nodeId);
+        posting.setDeletedAt(Util.farPast());
+        posting.setDeadline(Util.farPast());
+        return posting;
+    }
+
+    private Transaction createTransaction(UniversalContext context) {
+        Transaction tx = new Transaction();
+        ReflectionTestUtils.setField(tx, "txManager", new JpaTransactionManager(factory));
+        ReflectionTestUtils.setField(tx, "universalContext", context);
+        return tx;
+    }
+
     private PostingOperations cleanupOperations(UniversalContext cleanupContext) {
         when(cleanupContext.nodeId()).thenReturn(nodeId);
         Options options = mock(Options.class);
@@ -889,9 +933,7 @@ class LinkedEntryIT {
         Domains domains = mock(Domains.class);
         when(domains.getAllDomainNames()).thenReturn(List.of("cleanup.example"));
         when(domains.getDomainNodeId("cleanup.example")).thenReturn(nodeId);
-        Transaction tx = new Transaction();
-        ReflectionTestUtils.setField(tx, "txManager", new JpaTransactionManager(factory));
-        ReflectionTestUtils.setField(tx, "universalContext", cleanupContext);
+        Transaction tx = createTransaction(cleanupContext);
         var repositories = new JpaRepositoryFactory(entityManager);
         MediaOperations mediaOperations = new MediaOperations();
         ReflectionTestUtils.setField(mediaOperations, "entryAttachmentRepository",
@@ -939,10 +981,7 @@ class LinkedEntryIT {
         StoryController controller = new StoryController();
         ReflectionTestUtils.setField(controller, "requestContext", deletionContext);
         ReflectionTestUtils.setField(controller, "storyRepository", storyRepository);
-        Transaction tx = new Transaction();
-        ReflectionTestUtils.setField(tx, "txManager", new JpaTransactionManager(factory));
-        ReflectionTestUtils.setField(tx, "universalContext", context);
-        ReflectionTestUtils.setField(controller, "tx", tx);
+        ReflectionTestUtils.setField(controller, "tx", createTransaction(context));
         ReflectionTestUtils.setField(controller, "storyOperations",
             deletionOperations(context, deletionContext));
         return controller;

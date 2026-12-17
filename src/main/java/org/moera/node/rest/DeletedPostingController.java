@@ -1,5 +1,6 @@
 package org.moera.node.rest;
 
+import java.sql.Timestamp;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -30,6 +31,7 @@ import org.moera.node.operations.EntryOperations;
 import org.moera.node.operations.MediaAttachmentsProvider;
 import org.moera.node.operations.PostingOperations;
 import org.moera.node.operations.PostingInfoOperations;
+import org.moera.node.util.Transaction;
 import org.moera.node.util.Util;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -48,6 +50,11 @@ import org.springframework.web.bind.annotation.RequestParam;
 public class DeletedPostingController {
 
     private static final Logger log = LoggerFactory.getLogger(DeletedPostingController.class);
+
+    private static final int PURGE_BATCH_SIZE = 100;
+
+    @Inject
+    private Transaction tx;
 
     @Inject
     private PostingInfoOperations postingInfoOperations;
@@ -150,12 +157,15 @@ public class DeletedPostingController {
     }
 
     @Scheduled(fixedDelayString = "P1D")
-    @Transactional
     public void purgeExpired() {
         try (var ignored = requestCounter.allot()) {
             log.info("Purging expired deleted postings");
 
-            postingRepository.deleteExpired(Util.now());
+            Timestamp now = Util.now();
+            int deleted;
+            do {
+                deleted = tx.executeWrite(() -> postingRepository.deleteExpired(now, PURGE_BATCH_SIZE));
+            } while (deleted == PURGE_BATCH_SIZE);
         }
     }
 

@@ -110,9 +110,17 @@ public interface PostingRepository extends JpaRepository<Posting, UUID> {
         """)
     Optional<Posting> findDeletedWithAttachmentsById(UUID nodeId, UUID id);
 
-    @Query("delete from Posting p where p.deadline < ?1")
+    @Query("""
+        delete from Posting p
+        where p.deadline < ?1 and p.id in (
+            select expired.id from Posting expired
+            where expired.deadline < ?1
+            order by expired.deadline, expired.id
+            limit ?2
+        )
+        """)
     @Modifying
-    void deleteExpired(Timestamp deadlineBefore);
+    int deleteExpired(Timestamp deadlineBefore, int limit);
 
     @Query("select p from Posting p where p.nodeId = ?1 and p.receiverName = ?2 and p.receiverEntryId = ?3")
     Optional<Posting> findByReceiverId(UUID nodeId, String receiverName, String receiverEntryId);
