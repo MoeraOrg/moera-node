@@ -10,6 +10,7 @@ import org.moera.node.global.UiController;
 import org.moera.node.media.MediaUtil;
 import org.moera.node.model.AvatarImageUtil;
 import org.moera.node.model.NodeNameInfoUtil;
+import org.springframework.http.HttpMethod;
 import org.springframework.ui.Model;
 import org.springframework.util.ObjectUtils;
 import org.springframework.web.bind.annotation.ControllerAdvice;
@@ -25,7 +26,11 @@ public class GlobalsControllerAdvice {
     private RequestContext requestContext;
 
     @ModelAttribute
-    public void session(Model model) {
+    public void session(HttpMethod method, Model model) {
+        if (HttpMethod.HEAD.equals(method)) {
+            return;
+        }
+
         model.addAttribute("webClientUrl", requestContext.getRedirectorUrl());
         model.addAttribute("nodeName", NodeNameInfoUtil.build(requestContext.getPublic()));
         model.addAttribute("nodeFullName", requestContext.getPublic().fullName());

@@ -15,6 +15,7 @@ import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.moera.lib.node.types.BodyFormat;
 import org.moera.lib.node.types.StoryInfo;
 import org.moera.lib.node.types.StoryType;
 import org.moera.lib.node.types.principal.Principal;
@@ -26,6 +27,7 @@ import org.moera.node.operations.MediaAttachmentsProvider;
 import org.moera.node.rest.FeedController;
 import org.moera.node.rest.StoryController;
 import org.moera.node.userlist.SheriffUserListOperations;
+import org.moera.node.util.Util;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.data.jpa.repository.support.JpaRepositoryFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -42,6 +44,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -283,6 +286,37 @@ class StoryVisibilityIT {
             Pick stored = entityManager.find(Pick.class, pick.getId());
 
             assertEquals(Principal.SIGNED, stored.getStoryViewPrincipal());
+        });
+    }
+
+    @Test
+    void postingPageAccessMatchesTheLoadedPostingWithoutLoadingEntities() {
+        var postings = new JpaRepositoryFactory(entityManager).getRepository(PostingRepository.class);
+        transaction.executeWithoutResult(status -> {
+            status.setRollbackOnly();
+            Posting original = posting(false, "public");
+            Posting copy = posting(true, "private");
+            copy.setParentViewPrincipal(Principal.PUBLIC);
+            Posting caption = posting(false, "public");
+            caption.setParentMediaEntry(original);
+            caption.setParentViewPrincipal(Principal.PRIVATE);
+            Posting application = posting(false, "public");
+            application.getCurrentRevision().setBodyFormat(BodyFormat.APPLICATION.getValue());
+            Posting deleted = posting(false, "public");
+            deleted.setDeletedAt(Util.now());
+            entityManager.flush();
+            entityManager.clear();
+
+            for (Posting posting : List.of(original, copy, caption, application)) {
+                assertEquals(
+                    new PostingViewAccessData(posting),
+                    postings.findViewAccessData(nodeId, posting.getId()).orElseThrow()
+                );
+            }
+            assertTrue(postings.findViewAccessData(nodeId, application.getId()).orElseThrow().isPublic());
+            assertTrue(postings.findViewAccessData(nodeId, deleted.getId()).isEmpty());
+            assertTrue(postings.findViewAccessData(UUID.randomUUID(), original.getId()).isEmpty());
+            assertEquals(0, entityManager.unwrap(org.hibernate.Session.class).getStatistics().getEntityCount());
         });
     }
 

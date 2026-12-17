@@ -78,7 +78,7 @@ public class PeopleUiController {
         path = "/people/subscribers",
         produces = "text/html"
     )
-    @VirtualPage
+    @VirtualPage(immediateHead = true)
     @Transactional
     public String subscribers(Model model) {
         log.info("UI /people/subscribers");
@@ -117,7 +117,7 @@ public class PeopleUiController {
         path = "/people/subscriptions",
         produces = "text/html"
     )
-    @VirtualPage
+    @VirtualPage(immediateHead = true)
     @Transactional
     public String subscriptions(Model model) {
         log.info("UI /people/subscriptions");

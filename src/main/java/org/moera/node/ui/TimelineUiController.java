@@ -10,8 +10,10 @@ import jakarta.inject.Inject;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.transaction.Transactional;
 
+import com.github.jknack.handlebars.springmvc.HandlebarsViewResolver;
 import org.moera.lib.UniversalLocation;
 import org.moera.lib.node.types.AvatarImage;
+import org.moera.lib.node.types.BodyFormat;
 import org.moera.lib.node.types.CommentInfo;
 import org.moera.lib.node.types.PrivateMediaFileInfo;
 import org.moera.lib.node.types.StoryInfo;
@@ -24,6 +26,7 @@ import org.moera.node.data.CommentRepository;
 import org.moera.node.data.Entry;
 import org.moera.node.data.Feed;
 import org.moera.node.data.Posting;
+import org.moera.node.data.PostingViewAccessData;
 import org.moera.node.data.PostingRepository;
 import org.moera.node.data.PublicPage;
 import org.moera.node.data.PublicPageRepository;
@@ -49,8 +52,11 @@ import org.moera.node.util.Util;
 import org.moera.node.util.VirtualPageHeader;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseEntity;
 import org.springframework.ui.Model;
 import org.springframework.util.ObjectUtils;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestMethod;
@@ -95,7 +101,13 @@ public class TimelineUiController {
     @Inject
     private NamingCache namingCache;
 
-    @RequestMapping(method = {RequestMethod.GET, RequestMethod.HEAD}, path = "/timeline", produces = "text/html")
+    @RequestMapping(method = RequestMethod.HEAD, path = "/timeline", produces = "text/html")
+    @VirtualPage
+    public void headTimeline(@RequestParam(required = false) Long before, HttpServletResponse response) {
+        response.setContentType(HandlebarsViewResolver.DEFAULT_CONTENT_TYPE);
+    }
+
+    @GetMapping(path = "/timeline", produces = "text/html")
     @VirtualPage
     @Transactional
     public String timeline(@RequestParam(required = false) Long before, Model model) {
@@ -146,16 +158,10 @@ public class TimelineUiController {
         return "timeline";
     }
 
-    @RequestMapping(method = {RequestMethod.GET, RequestMethod.HEAD}, path = "/post/{id}", produces = "text/html")
-    @Transactional
-    public String posting(
-        @PathVariable String id,
-        @RequestParam(required = false) Long before,
-        @RequestParam(name = "comment", required = false) String commentId,
-        @RequestParam(name = "media", required = false) String mediaId,
-        HttpServletResponse response,
-        Model model
-    ) {
+    private record PostingLocation(UUID postingId, UUID commentId, UUID mediaId, String canonicalUrl) {
+    }
+
+    private PostingLocation postingLocation(String id, String commentId, String mediaId, HttpServletResponse response) {
         UUID postingId = Util.uuid(id).orElseThrow(PageNotFoundException::new);
         UUID commentUuid = Util.uuidOrNull(commentId, PageNotFoundException::new);
         UUID mediaUuid = Util.uuidOrNull(mediaId, PageNotFoundException::new);
@@ -168,6 +174,36 @@ public class TimelineUiController {
             builder = builder.queryParam("media", mediaUuid);
         }
         VirtualPageHeader.put(response, requestContext.nodeName(), builder.build().toUriString());
+        return new PostingLocation(postingId, commentUuid, mediaUuid, canonicalUrl);
+    }
+
+    @RequestMapping(method = RequestMethod.HEAD, path = "/post/{id}", produces = "text/html")
+    public ResponseEntity<Void> headPosting(
+        @PathVariable String id,
+        @RequestParam(required = false) Long before,
+        @RequestParam(name = "comment", required = false) String commentId,
+        @RequestParam(name = "media", required = false) String mediaId,
+        HttpServletResponse response
+    ) {
+        PostingLocation location = postingLocation(id, commentId, mediaId, response);
+        if (postingRepository.findViewAccessData(requestContext.nodeId(), location.postingId())
+            .filter(PostingViewAccessData::isPublic).isEmpty()) {
+            return ResponseEntity.notFound().build();
+        }
+        return ResponseEntity.ok().header(HttpHeaders.CONTENT_TYPE, HandlebarsViewResolver.DEFAULT_CONTENT_TYPE).build();
+    }
+
+    @GetMapping(path = "/post/{id}", produces = "text/html")
+    @Transactional
+    public String posting(
+        @PathVariable String id,
+        @RequestParam(required = false) Long before,
+        @RequestParam(name = "comment", required = false) String commentId,
+        @RequestParam(name = "media", required = false) String mediaId,
+        HttpServletResponse response,
+        Model model
+    ) {
+        PostingLocation location = postingLocation(id, commentId, mediaId, response);
         if (requestContext.isAutoClient()) {
             return "redirect:" + requestContext.getRedirectorUrl();
         }
@@ -177,14 +213,19 @@ public class TimelineUiController {
             LogUtil.format(id), LogUtil.format(before), LogUtil.format(commentId), LogUtil.format(mediaId)
         );
 
+        UUID postingId = location.postingId();
+        UUID commentUuid = location.commentId();
         Posting posting = postingRepository.findFullByNodeIdAndId(requestContext.nodeId(), postingId).orElse(null);
         if (
             posting == null
-            || !posting.isMessage()
-            || posting.getParentMediaEntry() != null
-            || !posting.getViewCompound().isPublic()
+            || posting.getCurrentRevision() == null
+            || !new PostingViewAccessData(posting).isPublic()
         ) {
             throw new PageNotFoundException();
+        }
+        if (BodyFormat.APPLICATION.getValue().equals(posting.getCurrentRevision().getBodyFormat())) {
+            model.addAttribute("pageTitle", titleBuilder.build("Posting"));
+            return "client";
         }
         List<Story> stories = storyRepository.findByEntryId(requestContext.nodeId(), postingId);
 
@@ -196,11 +237,11 @@ public class TimelineUiController {
                 posting, stories, entryOperations, directServeOperations
             )
         );
-        model.addAttribute("canonicalUrl", canonicalUrl);
+        model.addAttribute("canonicalUrl", location.canonicalUrl());
         model.addAttribute("openComments", commentUuid != null || before != null);
         model.addAttribute("openMediaPostingId", postingId.toString());
         model.addAttribute("openMediaCommentId", Objects.toString(commentUuid, null));
-        model.addAttribute("openMediaId", Objects.toString(mediaUuid, null));
+        model.addAttribute("openMediaId", Objects.toString(location.mediaId(), null));
 
         Comment comment = commentUuid != null && posting.isOriginal()
             ? commentRepository.findFullByNodeIdAndId(requestContext.nodeId(), commentUuid).orElse(null)

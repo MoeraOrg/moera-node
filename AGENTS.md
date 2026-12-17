@@ -83,6 +83,11 @@
    persistent jobs with `Jobs.runAfterCommit` and the local node ID, keeping validation and short local operations in
    the handler.
 
+# Commit messages
+
+1. Limit the subject line and each line of the commit message body to 72 characters.
+2. End the subject line with a period if the message has no body. Omit the period if the message has a body.
+
 # Other
  
 1. In src/main/resources/messages.properties, place codes with the same 1st or 1st and 2nd components together. Place

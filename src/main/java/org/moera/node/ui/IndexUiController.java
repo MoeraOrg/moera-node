@@ -42,7 +42,7 @@ public class IndexUiController {
     }
 
     @RequestMapping(method = {RequestMethod.GET, RequestMethod.HEAD}, path = "/profile", produces = "text/html")
-    @VirtualPage
+    @VirtualPage(immediateHead = true)
     public String profile(Model model) {
         log.info("UI /profile");
 

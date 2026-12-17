@@ -34,6 +34,15 @@ public interface PostingRepository extends JpaRepository<Posting, UUID> {
     @Query("select p from Posting p where p.nodeId = ?1 and p.id = ?2 and p.deletedAt is null")
     Optional<Posting> findByNodeIdAndId(UUID nodeId, UUID id);
 
+    @Query("""
+        select new org.moera.node.data.PostingViewAccessData(
+            p.parentMediaEntry.id, p.parentViewPrincipal, p.viewPrincipal
+        )
+        from Posting p
+        where p.nodeId = ?1 and p.id = ?2 and p.deletedAt is null and p.currentRevision is not null
+        """)
+    Optional<PostingViewAccessData> findViewAccessData(UUID nodeId, UUID id);
+
     @Query("select p from Posting p where p.nodeId = ?1 and p.id = ?2")
     Optional<Posting> findByNodeIdAndIdIncludingDeleted(UUID nodeId, UUID id);
 

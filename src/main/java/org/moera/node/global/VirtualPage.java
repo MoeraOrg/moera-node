@@ -11,4 +11,7 @@ public @interface VirtualPage {
 
     String value() default "";
 
+    /** Allow the interceptor to answer HEAD without running controller validation or choosing a redirect. */
+    boolean immediateHead() default false;
+
 }

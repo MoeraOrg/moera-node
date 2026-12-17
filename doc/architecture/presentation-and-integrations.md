@@ -4,14 +4,18 @@
 
 ## Built-in Web UI
 
-The Web UI serves limited clients, search engines, and AI agents; the full `moera-client-react` application is external.
-Controllers in [ui](../../src/main/java/org/moera/node/ui) prepare models for
-[Handlebars templates](../../src/main/resources/templates). Helpers supply rendering behavior; the frontend build
-only packages local static assets/styles.
+The Web UI serves limited clients, search engines, and AI agents. The full `moera-client-react` application is external.
+Node policy, client discovery headers, and user-agent classification determine whether a request receives HTML,
+virtual-page metadata, or a redirect. [UI controllers](../../src/main/java/org/moera/node/ui) prepare models for
+[Handlebars templates](../../src/main/resources/templates). The frontend build packages local static assets and styles.
 
-`VirtualPageInterceptor`, user-agent classification, per-node policy, and UI controllers choose HTML, virtual-page
-discovery, or a full-client redirect. Public HTML/media helpers must preserve permissions and resolve backend-specific
-URLs correctly. [Access control](api-and-access-control.md#protect-every-representation) owns those cross-surface rules.
+For virtual pages and postings, `HEAD` serves discovery metadata even when the Web UI is disabled. Local redirects
+still apply, but `HEAD` skips automatic redirects to the client, model preparation, and HTML rendering.
+[VirtualPageInterceptor](../../src/main/java/org/moera/node/global/VirtualPageInterceptor.java) completes simple
+requests before the controller transaction. Controllers handle routes that require parameter validation or dynamic
+headers. Posting pages use a [projection](../../src/main/java/org/moera/node/data/PostingViewAccessData.java)
+to apply the [access rules](api-and-access-control.md#protect-every-representation) of `GET` without loading bodies.
+HTML and media helpers must preserve those permissions and resolve backend-specific URLs.
 
 ## Discovery and text
 
