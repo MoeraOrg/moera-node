@@ -186,16 +186,7 @@ class RemotePostingControllerTest {
 
     @Test
     void republishRequiresPublications() {
-        RemotePostingRepublishAttributes attributes = new RemotePostingRepublishAttributes();
-        attributes.setRemoteFeedName("remote-feed");
-
-        ValidationFailure failure = Assertions.assertThrows(
-            ValidationFailure.class,
-            () -> remotePostingController.republish("remote", "posting", attributes)
-        );
-
-        Assertions.assertEquals("posting.publications.missing", failure.getErrorCode());
-        verifyNoInteractions(pickerPool);
+        assertRepublishRejected(attributes(null), "posting.publications.missing");
     }
 
     @Test
@@ -203,41 +194,19 @@ class RemotePostingControllerTest {
         RemotePostingRepublishAttributes attributes = attributes(List.of());
         attributes.setRemoteFeedName("");
 
-        ValidationFailure failure = Assertions.assertThrows(
-            ValidationFailure.class,
-            () -> remotePostingController.republish("remote", "posting", attributes)
-        );
-
-        Assertions.assertEquals("posting.remote-feed-name.blank", failure.getErrorCode());
-        verifyNoInteractions(pickerPool);
+        assertRepublishRejected(attributes, "posting.remote-feed-name.blank");
     }
 
     @Test
     void republishRejectsNullPublication() {
-        RemotePostingRepublishAttributes attributes = attributes(Arrays.asList((StoryAttributes) null));
-
-        ValidationFailure failure = Assertions.assertThrows(
-            ValidationFailure.class,
-            () -> remotePostingController.republish("remote", "posting", attributes)
-        );
-
-        Assertions.assertEquals("posting.publications.missing", failure.getErrorCode());
-        verifyNoInteractions(pickerPool);
+        assertRepublishRejected(attributes(Arrays.asList((StoryAttributes) null)), "posting.publications.missing");
     }
 
     @Test
     void republishRejectsNullExternalSourceBeforeQueueingPicks() {
         StoryAttributes publication = new StoryAttributes();
         publication.setExternalSourceUri(Arrays.asList("https://valid.example/story", null));
-        RemotePostingRepublishAttributes attributes = attributes(List.of(publication));
-
-        ValidationFailure failure = Assertions.assertThrows(
-            ValidationFailure.class,
-            () -> remotePostingController.republish("remote", "posting", attributes)
-        );
-
-        Assertions.assertEquals("story.external-source-uri.missing", failure.getErrorCode());
-        verifyNoInteractions(pickerPool);
+        assertRepublishRejected(attributes(List.of(publication)), "story.external-source-uri.missing");
     }
 
     @ParameterizedTest
@@ -259,6 +228,16 @@ class RemotePostingControllerTest {
 
         Assertions.assertEquals("story.external-source-uri.missing", failure.getErrorCode());
         verifyNoInteractions(jobs);
+    }
+
+    private void assertRepublishRejected(RemotePostingRepublishAttributes attributes, String errorCode) {
+        ValidationFailure failure = Assertions.assertThrows(
+            ValidationFailure.class,
+            () -> remotePostingController.republish("remote", "posting", attributes)
+        );
+
+        Assertions.assertEquals(errorCode, failure.getErrorCode());
+        verifyNoInteractions(pickerPool);
     }
 
     private static RemotePostingRepublishAttributes attributes(List<StoryAttributes> publications) {

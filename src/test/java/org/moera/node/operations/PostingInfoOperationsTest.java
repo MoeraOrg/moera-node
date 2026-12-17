@@ -3,7 +3,10 @@ package org.moera.node.operations;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
@@ -31,7 +34,7 @@ import org.moera.node.data.Reaction;
 import org.moera.node.data.ReactionRepository;
 import org.moera.node.data.RemoteMediaFile;
 import org.moera.node.data.StoryRepository;
-import org.moera.node.global.RequestContext;
+import org.moera.node.global.RequestContextImpl;
 import org.moera.node.media.DirectServeOperations;
 import org.moera.node.userlist.SheriffUserListOperations;
 import org.springframework.http.MediaType;
@@ -62,7 +65,17 @@ class PostingInfoOperationsTest {
 
     private final UUID nodeId = UUID.randomUUID();
     private final PostingInfoOperations operations = new PostingInfoOperations();
-    private final RequestContext requestContext = mock(RequestContext.class);
+    private final RequestContextImpl requestContext = new RequestContextImpl() {
+        @Override
+        public UUID nodeId() {
+            return nodeId;
+        }
+
+        @Override
+        public String nodeName() {
+            return "local_0";
+        }
+    };
     private final LinkedEntryRepository linkedEntryRepository = mock(LinkedEntryRepository.class);
     private final PostingRepository postingRepository = mock(PostingRepository.class);
     private final StoryRepository storyRepository = mock(StoryRepository.class);
@@ -72,21 +85,18 @@ class PostingInfoOperationsTest {
     private final BlockedUserOperations blockedUserOperations = mock(BlockedUserOperations.class);
     private final BlockedByUserOperations blockedByUserOperations = mock(BlockedByUserOperations.class);
     private final SheriffUserListOperations sheriffUserListOperations = mock(SheriffUserListOperations.class);
-    private final List<LinkedEntry> links = new ArrayList<>();
-    private final List<Posting> targets = new ArrayList<>();
+    private final Map<UUID, List<LinkedEntry>> linksByRevision = new HashMap<>();
+    private final Map<UUID, Posting> targetsById = new HashMap<>();
 
     @BeforeEach
     void setUp() {
-        when(requestContext.nodeId()).thenReturn(nodeId);
-        when(requestContext.nodeName()).thenReturn("local_0");
-        when(requestContext.isPrincipal(any(), any())).thenReturn(true);
         when(linkedEntryRepository.findResolvedByRevisionIds(eq(nodeId), any())).thenAnswer(invocation -> {
             Collection<UUID> revisionIds = invocation.getArgument(1);
-            return links.stream().filter(link -> revisionIds.contains(link.getEntryRevision().getId())).toList();
+            return revisionIds.stream().flatMap(id -> linksByRevision.getOrDefault(id, List.of()).stream()).toList();
         });
         when(postingRepository.findFullByNodeIdAndIds(eq(nodeId), any())).thenAnswer(invocation -> {
             Collection<UUID> postingIds = invocation.getArgument(1);
-            return targets.stream().filter(posting -> postingIds.contains(posting.getId())).toList();
+            return postingIds.stream().map(targetsById::get).filter(Objects::nonNull).toList();
         });
         when(entryOperations.prepareMediaAttachments(any())).thenReturn(MediaAttachmentsProvider.NONE);
         ReflectionTestUtils.setField(operations, "requestContext", requestContext);
@@ -104,7 +114,8 @@ class PostingInfoOperationsTest {
 
     @Test
     void feedTargetsAreLoadedOnceAndReceiveClientReactionsAndBlockings() {
-        when(requestContext.getClientName(Scope.IDENTIFY)).thenReturn("reader_0");
+        requestContext.setClientName("reader_0");
+        requestContext.setClientScope(Scope.IDENTIFY.getMask());
         PostingInfo first = source();
         PostingInfo second = source();
         Posting shared = target();
@@ -158,7 +169,8 @@ class PostingInfoOperationsTest {
 
     @Test
     void privateReactionRequiresContentScope() {
-        when(requestContext.getClientName(Scope.IDENTIFY)).thenReturn("reader_0");
+        requestContext.setClientName("reader_0");
+        requestContext.setClientScope(Scope.IDENTIFY.getMask());
         PostingInfo source = source();
         Posting target = target();
         link(source, target);
@@ -168,16 +180,15 @@ class PostingInfoOperationsTest {
         operations.withLinkedPostings(source);
         assertNull(source.getLinkedPostings().getFirst().getClientReaction());
 
-        when(requestContext.hasClientScope(Scope.VIEW_CONTENT)).thenReturn(true);
+        requestContext.setClientScope(Scope.IDENTIFY.getMask() | Scope.VIEW_CONTENT.getMask());
         operations.withLinkedPostings(source);
         assertEquals(123, source.getLinkedPostings().getFirst().getClientReaction().getEmoji());
     }
 
     @Test
     void remoteReactionsAndBlockingsUseBothNodeNameAndPostingId() {
-        when(requestContext.isOwner()).thenReturn(true);
-        when(requestContext.isAdmin(Scope.VIEW_CONTENT)).thenReturn(true);
-        when(requestContext.isAdmin(Scope.VIEW_PEOPLE)).thenReturn(true);
+        requestContext.setOwner(true);
+        requestContext.setAdminScope(Scope.VIEW_CONTENT.getMask() | Scope.VIEW_PEOPLE.getMask());
         PostingInfo source = source();
         Posting first = remoteTarget("first_0");
         Posting second = remoteTarget("second_0");
@@ -207,7 +218,7 @@ class PostingInfoOperationsTest {
 
     @Test
     void ownerWithoutRequiredScopesDoesNotReceiveRemoteClientMetadata() {
-        when(requestContext.isOwner()).thenReturn(true);
+        requestContext.setOwner(true);
         PostingInfo source = source();
         link(source, remoteTarget("remote_0"));
 
@@ -332,7 +343,6 @@ class PostingInfoOperationsTest {
         link(root, visible);
         link(source(visible), hidden);
         link(source(hidden), behindHidden);
-        when(requestContext.isPrincipal(Principal.ADMIN, Scope.VIEW_CONTENT)).thenReturn(false);
 
         operations.withLinkedPostings(root);
 
@@ -413,7 +423,7 @@ class PostingInfoOperationsTest {
         revision.setBody("{}");
         revision.setBodyPreview("{}");
         target.setCurrentRevision(revision);
-        targets.add(target);
+        targetsById.put(target.getId(), target);
         return target;
     }
 
@@ -430,7 +440,7 @@ class PostingInfoOperationsTest {
         revision.setId(UUID.fromString(source.getRevisionId()));
         link.setEntryRevision(revision);
         link.setLinkedEntry(target);
-        links.add(link);
+        linksByRevision.computeIfAbsent(revision.getId(), id -> new ArrayList<>()).add(link);
     }
 
     private Reaction reaction(Posting posting, Principal view, int emoji) {

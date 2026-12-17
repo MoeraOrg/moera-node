@@ -10,12 +10,10 @@ import java.util.concurrent.Executors;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
 
-import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.moera.lib.node.types.principal.AccessCheckers;
@@ -50,15 +48,15 @@ import org.moera.node.operations.LinkedEntryOperations;
 import org.moera.node.operations.ContactOperations;
 import org.moera.node.rest.notification.PostingSharingProcessor;
 import org.moera.node.task.Jobs;
+import org.moera.node.util.PostgresTestSupport;
 import org.moera.node.util.Transaction;
 import org.moera.node.util.Util;
 import org.moera.node.option.Options;
 import org.moera.node.util.SafeInteger;
+import org.moera.node.util.WithTestDatabase;
 import org.springframework.data.jpa.repository.support.JpaRepositoryFactory;
 import org.springframework.beans.BeanUtils;
 import org.springframework.context.ApplicationContext;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.orm.jpa.JpaTransactionManager;
 import org.springframework.orm.jpa.LocalContainerEntityManagerFactoryBean;
 import org.springframework.orm.jpa.SharedEntityManagerCreator;
@@ -79,7 +77,7 @@ import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 /** Applies all migrations to an isolated PostgreSQL database supplied by moera.test.database. */
-@EnabledIfSystemProperty(named = "moera.test.database", matches = ".+")
+@WithTestDatabase
 class EntrySharingIT {
 
     private static LocalContainerEntityManagerFactoryBean factoryBean;
@@ -99,11 +97,7 @@ class EntrySharingIT {
 
     @BeforeAll
     static void openDatabase() {
-        var source = new DriverManagerDataSource(
-            System.getProperty("moera.test.database"), System.getProperty("user.name"), ""
-        );
-        new JdbcTemplate(source).execute("CREATE EXTENSION IF NOT EXISTS \"uuid-ossp\"");
-        Flyway.configure().dataSource(source).load().migrate();
+        var source = PostgresTestSupport.migratedDataSource();
         factoryBean = new LocalContainerEntityManagerFactoryBean();
         factoryBean.setDataSource(source);
         factoryBean.setPackagesToScan("org.moera.node.data", "org.moera.node.model.principal");

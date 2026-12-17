@@ -2,9 +2,15 @@ package org.moera.node.rest;
 
 import java.util.UUID;
 
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
 import org.moera.lib.node.types.StoryType;
 import org.moera.node.model.converter.StringToStoryTypeConverter;
 import org.moera.node.operations.StoryOperations;
@@ -14,27 +20,33 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+@ExtendWith(MockitoExtension.class)
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class StoryControllerDeleteStoriesTest {
 
-    private final StoryOperations storyOperations = mock(StoryOperations.class);
+    @Mock
+    private StoryOperations storyOperations;
 
-    private MockMvc mvc() {
-        StoryController controller = new StoryController();
-        ReflectionTestUtils.setField(controller, "storyOperations", storyOperations);
+    @InjectMocks
+    private final StoryController controller = new StoryController();
+
+    private MockMvc mvc;
+
+    @BeforeAll
+    void setUpMvc() {
         StaticMessageSource messageSource = new StaticMessageSource();
         messageSource.setUseCodeAsDefaultMessage(true);
         ExceptionsControllerAdvice advice = new ExceptionsControllerAdvice();
         ReflectionTestUtils.setField(advice, "messageSource", messageSource);
         DefaultFormattingConversionService conversionService = new DefaultFormattingConversionService();
         conversionService.addConverter(new StringToStoryTypeConverter());
-        return MockMvcBuilders.standaloneSetup(controller)
+        mvc = MockMvcBuilders.standaloneSetup(controller)
             .setControllerAdvice(advice)
             .setConversionService(conversionService)
             .build();
@@ -43,7 +55,7 @@ class StoryControllerDeleteStoriesTest {
     @ParameterizedTest
     @CsvSource({"not-a-uuid, false", "not-a-uuid, true", "' ', true"})
     void invalidPostingIdDoesNotDeleteAnything(String postingId, boolean unrestricted) throws Exception {
-        mvc().perform(delete("/moera/api/stories")
+        mvc.perform(delete("/moera/api/stories")
                 .param("postingid", postingId)
                 .param("unrestricted", Boolean.toString(unrestricted)))
             .andExpect(status().isOk())
@@ -80,7 +92,7 @@ class StoryControllerDeleteStoriesTest {
             request.param("recommended", recommended);
         }
 
-        mvc().perform(request)
+        mvc.perform(request)
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.errorCode").value("story.delete-unrestricted"));
 
@@ -89,7 +101,7 @@ class StoryControllerDeleteStoriesTest {
 
     @Test
     void acceptsAllFilters() throws Exception {
-        mvc().perform(delete("/moera/api/stories")
+        mvc.perform(delete("/moera/api/stories")
                 .param("type", "posting-added")
                 .param("receiver", "remote_0")
                 .param("receiverid", "remote-post")
@@ -109,7 +121,7 @@ class StoryControllerDeleteStoriesTest {
 
     @Test
     void unrestrictedAllowsDeletingWithoutFilters() throws Exception {
-        mvc().perform(delete("/moera/api/stories").param("unrestricted", "true"))
+        mvc.perform(delete("/moera/api/stories").param("unrestricted", "true"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.errorCode").value("ok"));
         verify(storyOperations).deleteMultiple(null, null, null, null, null, null);

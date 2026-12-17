@@ -8,8 +8,8 @@ import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
-import org.postgresql.ds.PGSimpleDataSource;
+import org.moera.node.util.PostgresTestSupport;
+import org.moera.node.util.WithTestDatabase;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /** Uses an empty test database, or creates a disposable one when the supplied database is already migrated. */
-@EnabledIfSystemProperty(named = "moera.test.database", matches = ".+")
+@WithTestDatabase
 class FeedSubscriptionMigrationIT {
 
     private static final UUID NODE_ID = UUID.randomUUID();
@@ -33,14 +33,14 @@ class FeedSubscriptionMigrationIT {
 
     @BeforeAll
     static void upgradeDatabase() {
-        var source = testDataSource();
+        var source = PostgresTestSupport.dataSource();
         catalog = new JdbcTemplate(source);
         if (Boolean.TRUE.equals(catalog.queryForObject("SELECT to_regclass('flyway_schema_history') IS NOT NULL",
                 Boolean.class))) {
             String name = "feed_subscription_it_" + UUID.randomUUID().toString().replace("-", "");
             catalog.execute("CREATE DATABASE " + name);
             temporaryDatabase = name;
-            source = testDataSource();
+            source = PostgresTestSupport.dataSource();
             source.setDatabaseName(name);
         }
         jdbc = new JdbcTemplate(source);
@@ -86,13 +86,6 @@ class FeedSubscriptionMigrationIT {
         addFeed("legacy_0", Feed.EXPLORE, Feed.TIMELINE, "public");
 
         Flyway.configure().dataSource(source).target("331").load().migrate();
-    }
-
-    private static PGSimpleDataSource testDataSource() {
-        var source = new PGSimpleDataSource();
-        source.setURL(System.getProperty("moera.test.database"));
-        source.setUser(System.getProperty("user.name"));
-        return source;
     }
 
     @AfterAll

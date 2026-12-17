@@ -9,6 +9,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.moera.node.data.PendingJob;
 import org.moera.node.data.PendingJobRepository;
 import org.moera.node.util.Transaction;
@@ -138,8 +140,9 @@ public class JobsTest {
         Assertions.assertEquals(id, ((TestJob) executed.getFirst()).jobId());
     }
 
-    @Test
-    void transactionalJobStartsOnlyAfterCommit() {
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void transactionalJobStartsOnlyAfterCommit(boolean commit) {
         AtomicReference<PendingJob> saved = new AtomicReference<>();
         List<Runnable> executed = new ArrayList<>();
         Jobs jobs = jobs(saved, executed, null);
@@ -147,28 +150,16 @@ public class JobsTest {
 
         UUID id = jobs.runAfterCommit(TestJob.class, new Parameters("value"));
 
+        Assertions.assertNotNull(id);
         Assertions.assertEquals(id, saved.get().getId());
         Assertions.assertTrue(executed.isEmpty());
 
-        completeTransaction(true);
+        completeTransaction(commit);
 
-        Assertions.assertEquals(1, executed.size());
-        Assertions.assertEquals(id, ((TestJob) executed.getFirst()).jobId());
-    }
-
-    @Test
-    void transactionalJobDoesNotStartAfterRollback() {
-        AtomicReference<PendingJob> saved = new AtomicReference<>();
-        List<Runnable> executed = new ArrayList<>();
-        Jobs jobs = jobs(saved, executed, null);
-        beginTransaction();
-
-        UUID id = jobs.runAfterCommit(TestJob.class, new Parameters("value"));
-
-        Assertions.assertEquals(id, saved.get().getId());
-        completeTransaction(false);
-
-        Assertions.assertTrue(executed.isEmpty());
+        Assertions.assertEquals(commit ? 1 : 0, executed.size());
+        if (commit) {
+            Assertions.assertEquals(id, ((TestJob) executed.getFirst()).jobId());
+        }
     }
 
     @Test

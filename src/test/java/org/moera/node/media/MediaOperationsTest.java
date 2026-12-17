@@ -126,12 +126,14 @@ public class MediaOperationsTest {
         Assertions.assertEquals(svg, Files.readString(temporaryFile));
     }
 
-    @Test
-    void existingMediaFileDiscardsNewCopy() throws Exception {
+    @ParameterizedTest
+    @CsvSource({"original-name.legacy,", ", media-hash_1784883600.md"})
+    void existingMediaRetainsItsStorageLocation(String localName, String cloudName) throws Exception {
         MediaFile existing = new MediaFile();
         existing.setId("media-hash");
         existing.setMimeType("text/markdown");
-        existing.setFileName("original-name.legacy");
+        existing.setFileName(localName);
+        existing.setCloudFileName(cloudName);
         AtomicBoolean saved = new AtomicBoolean();
         AtomicBoolean locked = new AtomicBoolean();
         MediaFileRepository repository = mediaFileRepository(existing, saved, locked);
@@ -144,31 +146,8 @@ public class MediaOperationsTest {
         );
 
         Assertions.assertSame(existing, mediaFile);
-        Assertions.assertEquals("original-name.legacy", mediaFile.getFileName());
-        Assertions.assertTrue(locked.get());
-        Assertions.assertTrue(Files.exists(temporaryFile));
-        Assertions.assertFalse(saved.get());
-    }
-
-    @Test
-    void existingCloudOnlyMediaFileDoesNotRecreateLocalCopy() throws Exception {
-        MediaFile existing = new MediaFile();
-        existing.setId("media-hash");
-        existing.setMimeType("text/markdown");
-        existing.setCloudFileName("media-hash_1784883600.md");
-        AtomicBoolean saved = new AtomicBoolean();
-        AtomicBoolean locked = new AtomicBoolean();
-        MediaFileRepository repository = mediaFileRepository(existing, saved, locked);
-        MediaOperations operations = mediaOperations(repository);
-        Path temporaryFile = mediaPath.resolve("temporary");
-        Files.writeString(temporaryFile, "content");
-
-        MediaFile mediaFile = operations.putInPlace(
-            "media-hash", "text/markdown", temporaryFile, new byte[] {1}, false, false
-        );
-
-        Assertions.assertSame(existing, mediaFile);
-        Assertions.assertNull(mediaFile.getFileName());
+        Assertions.assertEquals(localName, mediaFile.getFileName());
+        Assertions.assertEquals(cloudName, mediaFile.getCloudFileName());
         Assertions.assertTrue(locked.get());
         Assertions.assertTrue(Files.exists(temporaryFile));
         Assertions.assertFalse(Files.exists(mediaPath.resolve("media-hash.md")));
@@ -234,33 +213,19 @@ public class MediaOperationsTest {
         Assertions.assertThrows(MediaFileNotAvailableException.class, () -> operations.getPath(mediaFile));
     }
 
-    @Test
-    void removalDoesNotDeleteFileWhenMediaIdWasRecreated() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void removalClearsTombstoneAndKeepsOnlyRecreatedFiles(boolean recreated) throws Exception {
         Path file = mediaPath.resolve("stored-name.legacy");
         Files.writeString(file, "content");
         AtomicBoolean locked = new AtomicBoolean();
         AtomicBoolean removalDeleted = new AtomicBoolean();
-        MediaCleanupOperations operations = removalOperations(true, locked, removalDeleted);
+        MediaCleanupOperations operations = removalOperations(recreated, locked, removalDeleted);
 
         ReflectionTestUtils.invokeMethod(operations, "removeMediaFile", 1L);
 
         Assertions.assertTrue(locked.get());
-        Assertions.assertTrue(Files.exists(file));
-        Assertions.assertTrue(removalDeleted.get());
-    }
-
-    @Test
-    void removalDeletesFileAndTombstoneWhenMediaIdIsAbsent() throws Exception {
-        Path file = mediaPath.resolve("stored-name.legacy");
-        Files.writeString(file, "content");
-        AtomicBoolean locked = new AtomicBoolean();
-        AtomicBoolean removalDeleted = new AtomicBoolean();
-        MediaCleanupOperations operations = removalOperations(false, locked, removalDeleted);
-
-        ReflectionTestUtils.invokeMethod(operations, "removeMediaFile", 1L);
-
-        Assertions.assertTrue(locked.get());
-        Assertions.assertFalse(Files.exists(file));
+        Assertions.assertEquals(recreated, Files.exists(file));
         Assertions.assertTrue(removalDeleted.get());
     }
 
@@ -324,13 +289,16 @@ public class MediaOperationsTest {
         Assertions.assertTrue(removalDeleted.get());
     }
 
-    @Test
-    void cloudOnlyRemovalDoesNotAcquireMediaIdLock() {
+    @ParameterizedTest
+    @CsvSource({"true, true", "true, false", "false, false"})
+    void cloudOnlyRemovalClearsTombstoneOnlyAfterSuccessfulDeletion(boolean enabled, boolean deleted) {
         AtomicBoolean locked = new AtomicBoolean();
-        AtomicBoolean cloudDeleted = new AtomicBoolean();
+        AtomicBoolean attempted = new AtomicBoolean();
         AtomicBoolean removalDeleted = new AtomicBoolean();
         MediaCleanupOperations operations = removalOperations(false, locked, removalDeleted);
-        enableAwsS3(operations);
+        if (enabled) {
+            enableAwsS3(operations);
+        }
         ReflectionTestUtils.setField(
             operations, "mediaFileRemovalRepository",
             mediaFileRemovalRepository(removalDeleted, null, "media-hash_1784883600.jpg")
@@ -338,8 +306,11 @@ public class MediaOperationsTest {
         var storage = new AwsS3MediaStorage() {
             @Override
             public CompletableFuture<Void> delete(String key) {
-                cloudDeleted.set(true);
-                return CompletableFuture.completedFuture(null);
+                attempted.set(true);
+                Assertions.assertEquals("media-hash_1784883600.jpg", key);
+                return deleted
+                    ? CompletableFuture.completedFuture(null)
+                    : CompletableFuture.failedFuture(new IllegalStateException("S3 unavailable"));
             }
         };
         ReflectionTestUtils.setField(operations, "awsS3MediaStorage", storage);
@@ -347,58 +318,8 @@ public class MediaOperationsTest {
         ReflectionTestUtils.invokeMethod(operations, "removeMediaFile", 1L);
 
         Assertions.assertFalse(locked.get());
-        Assertions.assertTrue(cloudDeleted.get());
-        Assertions.assertTrue(removalDeleted.get());
-    }
-
-    @Test
-    void cloudDeletionFailureRetainsTombstone() {
-        AtomicBoolean locked = new AtomicBoolean();
-        AtomicBoolean removalDeleted = new AtomicBoolean();
-        MediaCleanupOperations operations = removalOperations(false, locked, removalDeleted);
-        enableAwsS3(operations);
-        ReflectionTestUtils.setField(
-            operations, "mediaFileRemovalRepository",
-            mediaFileRemovalRepository(removalDeleted, null, "media-hash_1784883600.jpg")
-        );
-        var storage = new AwsS3MediaStorage() {
-            @Override
-            public CompletableFuture<Void> delete(String key) {
-                return CompletableFuture.failedFuture(new IllegalStateException("S3 unavailable"));
-            }
-        };
-        ReflectionTestUtils.setField(operations, "awsS3MediaStorage", storage);
-
-        ReflectionTestUtils.invokeMethod(operations, "removeMediaFile", 1L);
-
-        Assertions.assertFalse(locked.get());
-        Assertions.assertFalse(removalDeleted.get());
-    }
-
-    @Test
-    void cloudRemovalIsRetainedWhenAwsS3IsDisabled() {
-        AtomicBoolean locked = new AtomicBoolean();
-        AtomicBoolean cloudDeleted = new AtomicBoolean();
-        AtomicBoolean removalDeleted = new AtomicBoolean();
-        MediaCleanupOperations operations = removalOperations(false, locked, removalDeleted);
-        ReflectionTestUtils.setField(
-            operations, "mediaFileRemovalRepository",
-            mediaFileRemovalRepository(removalDeleted, null, "media-hash_1784883600.jpg")
-        );
-        var storage = new AwsS3MediaStorage() {
-            @Override
-            public CompletableFuture<Void> delete(String key) {
-                cloudDeleted.set(true);
-                return CompletableFuture.completedFuture(null);
-            }
-        };
-        ReflectionTestUtils.setField(operations, "awsS3MediaStorage", storage);
-
-        ReflectionTestUtils.invokeMethod(operations, "removeMediaFile", 1L);
-
-        Assertions.assertFalse(locked.get());
-        Assertions.assertFalse(cloudDeleted.get());
-        Assertions.assertFalse(removalDeleted.get());
+        Assertions.assertEquals(enabled, attempted.get());
+        Assertions.assertEquals(deleted, removalDeleted.get());
     }
 
     @Test

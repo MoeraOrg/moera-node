@@ -12,27 +12,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class CommentTextUtilTest {
 
     @Test
-    void externalSourceUrisAreCopiedToEntry() {
-        CommentText commentText = new CommentText();
-        commentText.setExternalSourceUri(List.of("https://one.example/comment", "https://two.example/comment"));
+    void externalSourceUrisAreCopiedAndRecognizedAsUnchanged() {
+        var text = new CommentText();
+        var sources = List.of("https://one.example/item", "https://two.example/item");
+        text.setExternalSourceUri(sources);
         Entry entry = new Entry();
 
-        CommentTextUtil.toEntry(commentText, entry);
+        CommentTextUtil.toEntry(text, entry);
 
-        assertArrayEquals(
-            new String[]{"https://one.example/comment", "https://two.example/comment"},
-            entry.getExternalSourceUri()
-        );
-    }
-
-    @Test
-    void equalExternalSourceUrisDoNotMarkCommentAsChanged() {
-        CommentText commentText = new CommentText();
-        commentText.setExternalSourceUri(List.of("https://one.example/comment", "https://two.example/comment"));
-        Entry entry = new Entry();
-        entry.setExternalSourceUri(new String[]{"https://one.example/comment", "https://two.example/comment"});
-
-        assertTrue(CommentTextUtil.sameAsEntry(commentText, entry));
+        assertArrayEquals(sources.toArray(String[]::new), entry.getExternalSourceUri());
+        assertTrue(CommentTextUtil.sameAsEntry(text, entry));
     }
 
 }

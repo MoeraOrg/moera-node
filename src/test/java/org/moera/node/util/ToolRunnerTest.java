@@ -6,6 +6,8 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 public class ToolRunnerTest {
 
@@ -67,40 +69,25 @@ public class ToolRunnerTest {
         Assertions.assertEquals("fghij", result.stderr());
     }
 
-    @Test
-    void interruptionIsPropagatedWithoutReinterruptingThread() throws InterruptedException {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void interruptionIsPropagatedWithoutReinterruptingThread(boolean withProgress) throws InterruptedException {
         AtomicReference<Throwable> thrown = new AtomicReference<>();
         AtomicBoolean interrupted = new AtomicBoolean();
         Thread thread = Thread.ofPlatform().start(() -> {
             Thread.currentThread().interrupt();
             try {
-                ToolRunner.run(new ProcessBuilder("sleep", "30"), Duration.ofSeconds(30));
-            } catch (Throwable e) {
-                thrown.set(e);
-                interrupted.set(Thread.currentThread().isInterrupted());
-            }
-        });
-
-        thread.join();
-
-        Assertions.assertInstanceOf(InterruptedException.class, thrown.get());
-        Assertions.assertFalse(interrupted.get());
-    }
-
-    @Test
-    void progressRunnerInterruptionIsPropagatedWithoutReinterruptingThread() throws InterruptedException {
-        AtomicReference<Throwable> thrown = new AtomicReference<>();
-        AtomicBoolean interrupted = new AtomicBoolean();
-        Thread thread = Thread.ofPlatform().start(() -> {
-            Thread.currentThread().interrupt();
-            try {
-                ToolRunner.runWithProgress(
-                    shell("while :; do :; done"),
-                    Duration.ofSeconds(30),
-                    Duration.ofSeconds(30),
-                    Duration.ofMillis(30),
-                    1024
-                );
+                if (withProgress) {
+                    ToolRunner.runWithProgress(
+                        shell("while :; do :; done"),
+                        Duration.ofSeconds(30),
+                        Duration.ofSeconds(30),
+                        Duration.ofMillis(30),
+                        1024
+                    );
+                } else {
+                    ToolRunner.run(new ProcessBuilder("sleep", "30"), Duration.ofSeconds(30));
+                }
             } catch (Throwable e) {
                 thrown.set(e);
                 interrupted.set(Thread.currentThread().isInterrupted());

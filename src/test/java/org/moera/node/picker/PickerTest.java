@@ -7,10 +7,13 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import org.moera.lib.node.MoeraNode;
 import org.moera.lib.node.types.BodyFormat;
@@ -64,7 +67,7 @@ import static org.mockito.Mockito.when;
 class PickerTest {
 
     @ParameterizedTest
-    @CsvSource({"1000, 900", "1000, 1100", "1000, ", ", 1000", "1000, 1000", ", "})
+    @MethodSource("publicationDates")
     void publicationDateIsRefreshedWithoutContentChange(Long initial, Long downloaded) {
         Posting posting = posting(UUID.randomUUID());
         posting.setReceiverPublishedAt(Util.toTimestamp(initial));
@@ -76,21 +79,14 @@ class PickerTest {
 
         savePosting(picker, info, null);
 
-        assertEquals(downloaded, Util.toEpochSecond(posting.getReceiverPublishedAt()));
         assertEquals(1000L, Util.toEpochSecond(posting.getEditedAt()));
         assertSame(revision, posting.getCurrentRevision());
-        var captor = ArgumentCaptor.forClass(PostingPublishedAtUpdatedLiberin.class);
-        boolean changed = !Objects.equals(initial, downloaded);
-        verify((UniversalContext) ReflectionTestUtils.getField(picker, "universalContext"), times(changed ? 1 : 0))
-            .send(captor.capture());
-        if (changed) {
-            assertEquals(posting.getId(), captor.getValue().getPostingId());
-        }
+        assertPublicationUpdate(picker, posting, initial, downloaded);
     }
 
     @ParameterizedTest
-    @CsvSource({"0, 3, 3", "5, 2, 2", "3, , 0"})
-    void sharingTotalIsUpdatedWithoutContentChange(int initial, Integer downloaded, int expected) {
+    @CsvSource({"0, 3, 3", "5, 2, 2", "3, , 0", "0, 0, 0", "3, 3, 3", "0, , 0"})
+    void sharingTotalNotifiesOnlyOnChange(int initial, Integer downloaded, int expected) {
         Posting posting = posting(UUID.randomUUID());
         posting.setTotalSharings(initial);
         PostingInfo info = postingInfo();
@@ -102,76 +98,43 @@ class PickerTest {
 
         assertEquals(expected, posting.getTotalSharings());
         var captor = ArgumentCaptor.forClass(PostingTotalSharingsUpdatedLiberin.class);
-        verify((UniversalContext) ReflectionTestUtils.getField(picker, "universalContext")).send(captor.capture());
-        assertSame(posting, captor.getValue().getPosting());
-        assertEquals(expected, captor.getValue().getTotal());
-    }
-
-    @ParameterizedTest
-    @CsvSource({"0, 0", "3, 3", "0, "})
-    void unchangedSharingTotalDoesNotEmitUpdate(int initial, Integer downloaded) {
-        Posting posting = posting(UUID.randomUUID());
-        posting.setTotalSharings(initial);
-        PostingInfo info = postingInfo();
-        info.setEditedAt(1000L);
-        info.setTotalSharings(downloaded);
-        Picker picker = picker(posting, mock(StoryOperations.class));
-
-        savePosting(picker, info, null);
-
-        assertEquals(initial, posting.getTotalSharings());
-        verify((UniversalContext) ReflectionTestUtils.getField(picker, "universalContext"), never())
-            .send(any(PostingTotalSharingsUpdatedLiberin.class));
+        verify(context(picker), times(expected == initial ? 0 : 1)).send(captor.capture());
+        if (expected != initial) {
+            assertSame(posting, captor.getValue().getPosting());
+            assertEquals(expected, captor.getValue().getTotal());
+        }
     }
 
     @ParameterizedTest
     @CsvSource({
-        "false, true, 1000",
-        "true, false, 1000",
-        "false, true, 2000",
-        "true, false, 2000"
+        "false, true, 1000, true",
+        "true, false, 1000, false",
+        "false, true, 2000, true",
+        "true, false, 2000, false",
+        "false, , 1000, false",
+        "true, , 1000, true",
+        "false, , 2000, false",
+        "true, , 2000, true",
+        "false, false, 2000, false",
+        "true, true, 2000, true"
     })
-    void explicitRecommendationUpdatesDownloadedPosting(boolean initial, boolean recommended, long editedAt) {
+    void existingPostingNotifiesOnlyOnRecommendationChange(
+        boolean initial, Boolean recommended, long editedAt, boolean expected
+    ) {
         Posting posting = posting(UUID.randomUUID());
         posting.setRecommended(initial);
         PostingInfo info = postingInfo();
         info.setEditedAt(editedAt);
         Picker picker = picker(posting, mock(StoryOperations.class));
+        Pick pick = new Pick();
+        if (recommended != null) {
+            pick.setRecommended(recommended);
+        }
 
-        savePosting(picker, info, recommended);
+        savePosting(picker, info, pick.getRecommended());
 
-        assertEquals(recommended, posting.isRecommended());
-        verify((UniversalContext) ReflectionTestUtils.getField(picker, "universalContext"))
-            .send(any(PostingRecommendationUpdatedLiberin.class));
-    }
-
-    @ParameterizedTest
-    @CsvSource({"false, 1000", "true, 1000", "false, 2000", "true, 2000"})
-    void absentRecommendationPreservesDownloadedPosting(boolean initial, long editedAt) {
-        Posting posting = posting(UUID.randomUUID());
-        posting.setRecommended(initial);
-        PostingInfo info = postingInfo();
-        info.setEditedAt(editedAt);
-        Picker picker = picker(posting, mock(StoryOperations.class));
-
-        savePosting(picker, info, new Pick().getRecommended());
-
-        assertEquals(initial, posting.isRecommended());
-        verify((UniversalContext) ReflectionTestUtils.getField(picker, "universalContext"), never())
-            .send(any(PostingRecommendationUpdatedLiberin.class));
-    }
-
-    @ParameterizedTest
-    @CsvSource({"false", "true"})
-    void sameRecommendationDoesNotEmitUpdate(boolean recommended) {
-        Posting posting = posting(UUID.randomUUID());
-        posting.setRecommended(recommended);
-        Picker picker = picker(posting, mock(StoryOperations.class));
-
-        savePosting(picker, postingInfo(), recommended);
-
-        assertEquals(recommended, posting.isRecommended());
-        verify((UniversalContext) ReflectionTestUtils.getField(picker, "universalContext"), never())
+        assertEquals(expected, posting.isRecommended());
+        verify(context(picker), times(expected == initial ? 0 : 1))
             .send(any(PostingRecommendationUpdatedLiberin.class));
     }
 
@@ -355,7 +318,7 @@ class PickerTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"1000, 900", "1000, 1100", "1000, ", ", 1000", "1000, 1000", ", "})
+    @MethodSource("publicationDates")
     void unchangedDeletedPostingIsRestoredBeforePublication(Long initialPublishedAt, Long downloadedPublishedAt) {
         UUID nodeId = UUID.randomUUID();
         Posting posting = posting(nodeId);
@@ -373,16 +336,34 @@ class PickerTest {
 
         assertNull(posting.getDeletedAt());
         assertNull(posting.getCurrentRevision().getDeletedAt());
-        assertEquals(downloadedPublishedAt, Util.toEpochSecond(posting.getReceiverPublishedAt()));
-        UniversalContext universalContext = (UniversalContext) ReflectionTestUtils.getField(picker, "universalContext");
-        verify(universalContext).send(any(PostingRestoredLiberin.class));
+        verify(context(picker)).send(any(PostingRestoredLiberin.class));
+        assertPublicationUpdate(picker, posting, initialPublishedAt, downloadedPublishedAt);
+        verify(storyOperations).publish(eq(posting), any(), eq(false));
+    }
+
+    private static Stream<Arguments> publicationDates() {
+        return Stream.of(
+            Arguments.of(1000L, 900L),
+            Arguments.of(1000L, 1100L),
+            Arguments.of(1000L, null),
+            Arguments.of(null, 1000L),
+            Arguments.of(1000L, 1000L),
+            Arguments.of(null, null)
+        );
+    }
+
+    private static void assertPublicationUpdate(Picker picker, Posting posting, Long initial, Long downloaded) {
+        assertEquals(downloaded, Util.toEpochSecond(posting.getReceiverPublishedAt()));
         var captor = ArgumentCaptor.forClass(PostingPublishedAtUpdatedLiberin.class);
-        boolean publishedAtChanged = !Objects.equals(initialPublishedAt, downloadedPublishedAt);
-        verify(universalContext, times(publishedAtChanged ? 1 : 0)).send(captor.capture());
-        if (publishedAtChanged) {
+        boolean changed = !Objects.equals(initial, downloaded);
+        verify(context(picker), times(changed ? 1 : 0)).send(captor.capture());
+        if (changed) {
             assertEquals(posting.getId(), captor.getValue().getPostingId());
         }
-        verify(storyOperations).publish(eq(posting), any(), eq(false));
+    }
+
+    private static UniversalContext context(Picker picker) {
+        return (UniversalContext) ReflectionTestUtils.getField(picker, "universalContext");
     }
 
     private static Posting posting(UUID nodeId) {

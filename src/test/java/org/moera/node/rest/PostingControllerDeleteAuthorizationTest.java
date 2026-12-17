@@ -16,6 +16,7 @@ import jakarta.persistence.EntityManager;
 import org.bouncycastle.jce.provider.BouncyCastleProvider;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -75,6 +76,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class PostingControllerDeleteAuthorizationTest {
 
     private static final String ALICE = "alice_0";
@@ -82,28 +84,50 @@ class PostingControllerDeleteAuthorizationTest {
     private static final String CAROL = "carol_0";
     private static final String TOKEN = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopq";
 
-    private static Map<String, KeyPair> signingKeys;
-
-    private final UUID nodeId = UUID.randomUUID();
-    private final Map<String, Posting> postings = new HashMap<>();
-    private final Map<UUID, Story> stories = new HashMap<>();
-    private final EntityManager entityManager = mock(EntityManager.class);
-    private final MediaOperations mediaOperations = mock(MediaOperations.class);
-    private final TokenRepository tokenRepository = mock(TokenRepository.class);
-    private final RequestContextImpl requestContext = new RequestContextImpl();
-    private final GrantCache grantCache = new GrantCache();
+    private final PostingController controller = new PostingController();
+    private final AuthenticationInterceptor interceptor = new AuthenticationInterceptor();
     private final ObjectMapper objectMapper = new ObjectMapper();
-
+    private Map<String, KeyPair> signingKeys;
     private MockMvc mvc;
 
+    private UUID nodeId;
+    private Map<String, Posting> postings;
+    private Map<UUID, Story> stories;
+    private EntityManager entityManager;
+    private MediaOperations mediaOperations;
+    private TokenRepository tokenRepository;
+    private RequestContextImpl requestContext;
+    private GrantCache grantCache;
+
     @BeforeAll
-    static void createSigningKeys() {
+    void setUpMvc() {
         Security.addProvider(new BouncyCastleProvider());
         signingKeys = Map.of(ALICE, CryptoUtil.generateKey(), BOB, CryptoUtil.generateKey());
+        Config config = new Config();
+        config.setRootSecret("unused-test-root-secret");
+        StaticMessageSource messageSource = new StaticMessageSource();
+        messageSource.setUseCodeAsDefaultMessage(true);
+        ReflectionTestUtils.setField(interceptor, "config", config);
+        ReflectionTestUtils.setField(interceptor, "messageSource", messageSource);
+        ReflectionTestUtils.setField(interceptor, "objectMapper", objectMapper);
+        ExceptionsControllerAdvice advice = new ExceptionsControllerAdvice();
+        ReflectionTestUtils.setField(advice, "messageSource", messageSource);
+        mvc = MockMvcBuilders.standaloneSetup(controller)
+            .addInterceptors(interceptor)
+            .setControllerAdvice(advice)
+            .build();
     }
 
     @BeforeEach
     void setUp() {
+        nodeId = UUID.randomUUID();
+        postings = new HashMap<>();
+        stories = new HashMap<>();
+        entityManager = mock(EntityManager.class);
+        mediaOperations = mock(MediaOperations.class);
+        tokenRepository = mock(TokenRepository.class);
+        requestContext = new RequestContextImpl();
+        grantCache = new GrantCache();
         Options options = mock(Options.class);
         when(options.nodeId()).thenReturn(nodeId);
         when(options.nodeName()).thenReturn(ALICE);
@@ -151,7 +175,6 @@ class PostingControllerDeleteAuthorizationTest {
         ReflectionTestUtils.setField(postingOperations, "postingRepository", postingRepository);
         ReflectionTestUtils.setField(postingOperations, "storyOperations", storyOperations);
         ReflectionTestUtils.setField(postingOperations, "mediaOperations", mediaOperations);
-        PostingController controller = new PostingController();
         ReflectionTestUtils.setField(controller, "requestContext", requestContext);
         ReflectionTestUtils.setField(controller, "postingRepository", postingRepository);
         ReflectionTestUtils.setField(controller, "postingOperations", postingOperations);
@@ -171,26 +194,12 @@ class PostingControllerDeleteAuthorizationTest {
         ReflectionTestUtils.setField(grantCache, "grantRepository", mock(GrantRepository.class));
         FriendCache friendCache = mock(FriendCache.class);
         when(friendCache.getClientGroupIds(anyString())).thenReturn(new String[0]);
-        Config config = new Config();
-        config.setRootSecret("unused-test-root-secret");
-        StaticMessageSource messageSource = new StaticMessageSource();
-        messageSource.setUseCodeAsDefaultMessage(true);
-        AuthenticationInterceptor interceptor = new AuthenticationInterceptor();
-        ReflectionTestUtils.setField(interceptor, "config", config);
         ReflectionTestUtils.setField(interceptor, "authenticationManager", authenticationManager);
         ReflectionTestUtils.setField(interceptor, "requestContext", requestContext);
         ReflectionTestUtils.setField(interceptor, "grantCache", grantCache);
         ReflectionTestUtils.setField(interceptor, "friendCache", friendCache);
         ReflectionTestUtils.setField(interceptor, "subscribedCache", mock(SubscribedCache.class));
         ReflectionTestUtils.setField(interceptor, "feedOperations", mock(FeedOperations.class));
-        ReflectionTestUtils.setField(interceptor, "messageSource", messageSource);
-        ReflectionTestUtils.setField(interceptor, "objectMapper", objectMapper);
-        ExceptionsControllerAdvice advice = new ExceptionsControllerAdvice();
-        ReflectionTestUtils.setField(advice, "messageSource", messageSource);
-        mvc = MockMvcBuilders.standaloneSetup(controller)
-            .addInterceptors(interceptor)
-            .setControllerAdvice(advice)
-            .build();
     }
 
     @ParameterizedTest(name = "bob client delete-own-content / owner={0}: allowed={1}")

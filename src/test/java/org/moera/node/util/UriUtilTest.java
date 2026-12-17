@@ -2,6 +2,8 @@ package org.moera.node.util;
 
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 public class UriUtilTest {
 
@@ -12,44 +14,16 @@ public class UriUtilTest {
         Assertions.assertEquals("file.txt", UriUtil.fileName("file.txt"));
     }
 
-    @Test
-    void resolveReturnsAbsoluteUri() {
-        Assertions.assertEquals(
-            "https://example.org/media/file.txt?download=true#details",
-            UriUtil.resolve(
-                "https://example.org/media/file.txt?download=true#details",
-                "https://node.example.org/base/"
-            )
-        );
-    }
-
-    @Test
-    void resolveRelativeUriAgainstBaseUri() {
-        Assertions.assertEquals(
-            "https://example.org/media/path/file.txt",
-            UriUtil.resolve("file.txt", "https://example.org/media/path/")
-        );
-    }
-
-    @Test
-    void resolveRootRelativeUriAgainstBaseUri() {
-        Assertions.assertEquals(
-            "https://example.org/media/file.txt",
-            UriUtil.resolve("/media/file.txt", "https://example.org/path/")
-        );
-    }
-
-    @Test
-    void resolveSchemeRelativeUriAgainstBaseUri() {
-        Assertions.assertEquals(
-            "https://cdn.example.org/media/file.txt",
-            UriUtil.resolve("//cdn.example.org/media/file.txt", "https://example.org/path/")
-        );
-    }
-
-    @Test
-    void resolveAcceptsNull() {
-        Assertions.assertNull(UriUtil.resolve(null, "https://example.org/path/"));
+    @ParameterizedTest
+    @CsvSource({
+        "https://cdn.example.org/file.txt?x=1#details, https://cdn.example.org/file.txt?x=1#details",
+        "file.txt, https://example.org/media/path/file.txt",
+        "/media/file.txt, https://example.org/media/file.txt",
+        "//cdn.example.org/media/file.txt, https://cdn.example.org/media/file.txt",
+        ","
+    })
+    void resolvesUriAgainstBase(String uri, String expected) {
+        Assertions.assertEquals(expected, UriUtil.resolve(uri, "https://example.org/media/path/"));
     }
 
     @Test

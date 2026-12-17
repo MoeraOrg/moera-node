@@ -6,9 +6,10 @@ import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.moera.lib.node.types.principal.AccessCheckers;
 import org.moera.lib.node.types.PostingInfo;
 import org.moera.lib.node.types.Scope;
@@ -36,6 +37,9 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class StoryInfoUtilTest {
+
+    private static final List<String> EXTERNAL_SOURCES =
+        List.of("https://one.example/story", "https://two.example/story");
 
     @Test
     void visibleStoryOmitsUnreadablePostingAndPreservesRemoteIdentity() {
@@ -184,49 +188,33 @@ class StoryInfoUtilTest {
     }
 
     @Test
-    void sharedPostingReturnsRemoteStoryMoment() {
+    void sharedPostingReturnsRemoteStoryMomentInApiAndEvents() {
         Story story = story(StoryType.POSTING_SHARED);
         EntrySharing sharing = new EntrySharing();
         sharing.setRemoteStoryMoment(123456789L);
         story.setSharing(sharing);
 
-        StoryInfo info = StoryInfoUtil.build(story, AccessCheckers.ADMIN, st -> null, null);
+        StoryInfo info = StoryInfoUtil.build(story, AccessCheckers.ADMIN, ignored -> null, null);
 
         assertEquals(123456789L, info.getRemoteStoryMoment());
+        ObjectMapper objectMapper = new ObjectMapper();
+        for (StoryEvent event : List.of(
+            new StoryAddedEvent(story, true, null), new StoryUpdatedEvent(story, true, null)
+        )) {
+            assertEquals(123456789L, objectMapper.valueToTree(event).path("remoteStoryMoment").asLong());
+            assertEquals(123456789L, objectMapper.valueToTree(event.copy()).path("remoteStoryMoment").asLong());
+        }
     }
 
     @ParameterizedTest
-    @EnumSource(value = EventType.class, names = {"STORY_ADDED", "STORY_UPDATED"})
-    void sharedPostingEventsReturnRemoteStoryMoment(EventType eventType) {
+    @ValueSource(booleans = {false, true})
+    void missingSharingOrMomentLeavesRemoteStoryMomentUnset(boolean hasSharing) {
         Story story = story(StoryType.POSTING_SHARED);
-        EntrySharing sharing = new EntrySharing();
-        sharing.setRemoteStoryMoment(123456789L);
-        story.setSharing(sharing);
-        StoryEvent event = eventType == EventType.STORY_ADDED
-            ? new StoryAddedEvent(story, true, null)
-            : new StoryUpdatedEvent(story, true, null);
-        ObjectMapper objectMapper = new ObjectMapper();
+        if (hasSharing) {
+            story.setSharing(new EntrySharing());
+        }
 
-        assertTrue(objectMapper.valueToTree(event).has("remoteStoryMoment"));
-        assertEquals(123456789L, objectMapper.valueToTree(event).path("remoteStoryMoment").asLong());
-        assertEquals(123456789L, objectMapper.valueToTree(event.copy()).path("remoteStoryMoment").asLong());
-    }
-
-    @Test
-    void sharedPostingWithoutSharingHasNoRemoteStoryMoment() {
-        Story story = story(StoryType.POSTING_SHARED);
-
-        StoryInfo info = StoryInfoUtil.build(story, AccessCheckers.ADMIN, st -> null, null);
-
-        assertNull(info.getRemoteStoryMoment());
-    }
-
-    @Test
-    void sharedPostingWithoutRemoteMomentHasNoRemoteStoryMoment() {
-        Story story = story(StoryType.POSTING_SHARED);
-        story.setSharing(new EntrySharing());
-
-        StoryInfo info = StoryInfoUtil.build(story, AccessCheckers.ADMIN, st -> null, null);
+        StoryInfo info = StoryInfoUtil.build(story, AccessCheckers.ADMIN, ignored -> null, null);
 
         assertNull(info.getRemoteStoryMoment());
     }
@@ -246,30 +234,20 @@ class StoryInfoUtilTest {
 
     @ParameterizedTest
     @MethodSource("storyAccess")
-    void externalSourcesRequireAdminContentScope(long adminScope, boolean sourcesVisible, boolean feedFlagsVisible) {
-        Story story = story(StoryType.POSTING_ADDED);
-        story.setExternalSourceUri(new String[]{"https://one.example/story", "https://two.example/story"});
-        EventSubscriber subscriber = subscriber(adminScope);
-
-        StoryInfo info = StoryInfoUtil.build(story, subscriber, ignored -> null, null);
-
-        assertEquals(
-            sourcesVisible ? List.of("https://one.example/story", "https://two.example/story") : null,
-            info.getExternalSourceUri()
-        );
-        assertEquals(feedFlagsVisible ? Boolean.FALSE : null, info.getViewed());
-    }
-
-    @ParameterizedTest
-    @MethodSource("storyAccess")
-    void storyEventsProtectExternalSourcesForEachScope(
+    void apiAndEventsProtectExternalSourcesAndFeedFlags(
         long adminScope,
         boolean sourcesVisible,
         boolean feedFlagsVisible
     ) {
         Story story = story(StoryType.POSTING_ADDED);
-        story.setExternalSourceUri(new String[]{"https://one.example/story", "https://two.example/story"});
+        story.setExternalSourceUri(EXTERNAL_SOURCES.toArray(String[]::new));
         EventSubscriber subscriber = subscriber(adminScope);
+
+        StoryInfo info = StoryInfoUtil.build(story, subscriber, ignored -> null, null);
+
+        assertEquals(sourcesVisible ? EXTERNAL_SOURCES : null, info.getExternalSourceUri());
+        assertEquals(feedFlagsVisible ? Boolean.FALSE : null, info.getViewed());
+
         ObjectMapper objectMapper = new ObjectMapper();
 
         for (StoryEvent event : List.of(
@@ -280,7 +258,7 @@ class StoryInfoUtilTest {
 
             if (sourcesVisible) {
                 assertEquals(
-                    objectMapper.valueToTree(List.of("https://one.example/story", "https://two.example/story")),
+                    objectMapper.valueToTree(EXTERNAL_SOURCES),
                     objectMapper.valueToTree(event).get("externalSourceUri")
                 );
             } else {
@@ -294,7 +272,7 @@ class StoryInfoUtilTest {
     @EnumSource(value = EventType.class, names = {"STORY_ADDED", "STORY_UPDATED"})
     void protectingEventCopiesPreservesSourcesForAuthorizedSubscribers(EventType eventType) {
         Story story = story(StoryType.POSTING_ADDED);
-        story.setExternalSourceUri(new String[]{"https://one.example/story", "https://two.example/story"});
+        story.setExternalSourceUri(EXTERNAL_SOURCES.toArray(String[]::new));
         StoryEvent event = eventType == EventType.STORY_ADDED
             ? new StoryAddedEvent(story, true, null)
             : new StoryUpdatedEvent(story, true, null);
@@ -305,10 +283,10 @@ class StoryInfoUtilTest {
 
         StoryEvent adminEvent = (StoryEvent) event.copy();
         adminEvent.protect(subscriber(Scope.VIEW_FEEDS.getMask() | Scope.VIEW_CONTENT.getMask()));
-        assertEquals(List.of("https://one.example/story", "https://two.example/story"), adminEvent.getExternalSourceUri());
+        assertEquals(EXTERNAL_SOURCES, adminEvent.getExternalSourceUri());
 
         assertNull(publicEvent.getExternalSourceUri());
-        assertEquals(List.of("https://one.example/story", "https://two.example/story"), event.getExternalSourceUri());
+        assertEquals(EXTERNAL_SOURCES, event.getExternalSourceUri());
     }
 
     private static Stream<Arguments> storyAccess() {

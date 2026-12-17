@@ -41,8 +41,8 @@ public class ImageScalerTest {
 
     @Test
     void downsizeReducesImageCloseToTargetSize() throws IOException {
-        int width = 1200;
-        int height = 900;
+        int width = 640;
+        int height = 480;
         Path source = tempDir.resolve("source.jpg");
         Path target = tempDir.resolve("target.jpg");
         writeJpeg(noisyImage(width, height), source, 0.92f);

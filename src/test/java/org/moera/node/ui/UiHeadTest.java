@@ -5,8 +5,10 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullSource;
@@ -33,6 +35,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
@@ -46,6 +49,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view;
 
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class UiHeadTest {
 
     private final UUID nodeId = UUID.randomUUID();
@@ -56,13 +60,8 @@ class UiHeadTest {
     private final TitleBuilder titleBuilder = mock(TitleBuilder.class);
     private MockMvc mvc;
 
-    @BeforeEach
-    void setUp() {
-        when(requestContext.nodeId()).thenReturn(nodeId);
-        when(requestContext.nodeName()).thenReturn("local_0");
-        when(requestContext.getPublic()).thenReturn(requestContext);
-        when(requestContext.getRedirectorUrl()).thenReturn("https://client.example/");
-
+    @BeforeAll
+    void setUpMvc() {
         var interceptor = new VirtualPageInterceptor();
         var advice = new GlobalsControllerAdvice();
         var timeline = new TimelineUiController();
@@ -80,6 +79,15 @@ class UiHeadTest {
             .addInterceptors(interceptor)
             .setControllerAdvice(advice)
             .build();
+    }
+
+    @BeforeEach
+    void setUp() {
+        reset(requestContext, postingRepository, emailVerificationOperations, titleBuilder);
+        when(requestContext.nodeId()).thenReturn(nodeId);
+        when(requestContext.nodeName()).thenReturn("local_0");
+        when(requestContext.getPublic()).thenReturn(requestContext);
+        when(requestContext.getRedirectorUrl()).thenReturn("https://client.example/");
     }
 
     @ParameterizedTest

@@ -5,12 +5,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+import org.moera.node.util.PostgresTestSupport;
+import org.moera.node.util.WithTestDatabase;
 import org.springframework.data.jpa.repository.support.JpaRepositoryFactory;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.orm.jpa.JpaTransactionManager;
 import org.springframework.orm.jpa.LocalContainerEntityManagerFactoryBean;
 import org.springframework.orm.jpa.SharedEntityManagerCreator;
@@ -20,16 +18,12 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@EnabledIfSystemProperty(named = "moera.test.database", matches = ".+")
+@WithTestDatabase
 class InitialRecommendationIT {
 
     @Test
     void filtersByLanguageAndTrimsEachGroupIndependentlyIncludingUnknown() {
-        var source = new DriverManagerDataSource(
-            System.getProperty("moera.test.database"), System.getProperty("user.name"), ""
-        );
-        new JdbcTemplate(source).execute("CREATE EXTENSION IF NOT EXISTS \"uuid-ossp\"");
-        Flyway.configure().dataSource(source).load().migrate();
+        var source = PostgresTestSupport.migratedDataSource();
         var factoryBean = new LocalContainerEntityManagerFactoryBean();
         factoryBean.setDataSource(source);
         factoryBean.setManagedTypes(PersistenceManagedTypes.of(InitialRecommendation.class.getName()));

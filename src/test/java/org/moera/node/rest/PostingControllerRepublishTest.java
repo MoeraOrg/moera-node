@@ -9,6 +9,8 @@ import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.InOrder;
@@ -85,28 +87,19 @@ class PostingControllerRepublishTest {
         order.verify(storyOperations).publish(posting, attributes.getPublications(), true);
     }
 
-    @Test
-    void republishWithoutVisibilityChangeOnlyPublishes() {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void unchangedVisibilityOnlyRequiresFeedPermission(boolean explicitView) {
         Posting posting = posting();
         allowPosting(posting);
         PostingRepublishAttributes attributes = attributes();
+        if (explicitView) {
+            attributes.setPostingView(Principal.PUBLIC);
+        }
 
         postingController.republish(POSTING_ID.toString(), attributes);
 
         Assertions.assertEquals(Principal.PUBLIC, posting.getViewPrincipal());
-        verify(requestContext, never()).send(any());
-        verify(storyOperations).publish(posting, attributes.getPublications(), true);
-    }
-
-    @Test
-    void republishWithUnchangedVisibilityDoesNotEmitUpdate() {
-        Posting posting = posting();
-        allowPosting(posting);
-        PostingRepublishAttributes attributes = attributes();
-        attributes.setPostingView(Principal.PUBLIC);
-
-        postingController.republish(POSTING_ID.toString(), attributes);
-
         verify(requestContext, never()).send(any());
         verify(storyOperations).publish(posting, attributes.getPublications(), true);
     }
@@ -124,40 +117,19 @@ class PostingControllerRepublishTest {
         verifyNoInteractions(storyOperations);
     }
 
-    @Test
-    void republishRequiresEditPermissionToChangeVisibility() {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void republishRequiresFeedPermissionAndEditPermissionForVisibilityChanges(boolean changeView) {
         Posting posting = posting();
         when(postingRepository.findFullByNodeIdAndId(any(), eq(POSTING_ID))).thenReturn(Optional.of(posting));
         when(requestContext.isPrincipal(posting.getViewE(), Scope.VIEW_CONTENT)).thenReturn(true);
-        PostingRepublishAttributes attributes = attributes();
-        attributes.setPostingView(Principal.PRIVATE);
-
-        Assertions.assertThrows(
-            AuthenticationException.class,
-            () -> postingController.republish(POSTING_ID.toString(), attributes)
+        when(requestContext.isAdmin(any(Scope.class))).thenAnswer(invocation ->
+            changeView && invocation.getArgument(0) == Scope.UPDATE_FEEDS
         );
-        verifyNoInteractions(storyOperations);
-    }
-
-    @Test
-    void republishWithoutVisibilityChangeOnlyRequiresFeedPermission() {
-        Posting posting = posting();
-        when(postingRepository.findFullByNodeIdAndId(any(), eq(POSTING_ID))).thenReturn(Optional.of(posting));
-        when(requestContext.isPrincipal(posting.getViewE(), Scope.VIEW_CONTENT)).thenReturn(true);
-        when(requestContext.isAdmin(Scope.UPDATE_FEEDS)).thenReturn(true);
         PostingRepublishAttributes attributes = attributes();
-
-        postingController.republish(POSTING_ID.toString(), attributes);
-
-        verify(storyOperations).publish(posting, attributes.getPublications(), true);
-    }
-
-    @Test
-    void republishRequiresFeedPermission() {
-        Posting posting = posting();
-        when(postingRepository.findFullByNodeIdAndId(any(), eq(POSTING_ID))).thenReturn(Optional.of(posting));
-        when(requestContext.isPrincipal(posting.getViewE(), Scope.VIEW_CONTENT)).thenReturn(true);
-        PostingRepublishAttributes attributes = attributes();
+        if (changeView) {
+            attributes.setPostingView(Principal.PRIVATE);
+        }
 
         Assertions.assertThrows(
             AuthenticationException.class,

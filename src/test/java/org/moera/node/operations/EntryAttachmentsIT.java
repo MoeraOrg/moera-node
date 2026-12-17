@@ -7,14 +7,14 @@ import java.util.UUID;
 import java.util.function.Consumer;
 import jakarta.persistence.EntityManager;
 
-import org.flywaydb.core.Flyway;
 import org.hibernate.Hibernate;
 import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.moera.lib.crypto.CryptoUtil;
 import org.moera.lib.node.types.BodyFormat;
 import org.moera.lib.node.types.DraftType;
@@ -54,13 +54,13 @@ import org.moera.node.rest.DraftController;
 import org.moera.node.rest.PostingRevisionController;
 import org.moera.node.task.Jobs;
 import org.moera.node.text.EntryLanguageDetector;
+import org.moera.node.util.PostgresTestSupport;
 import org.moera.node.util.Transaction;
 import org.moera.node.util.Util;
+import org.moera.node.util.WithTestDatabase;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.repository.support.JpaRepositoryFactory;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.orm.jpa.JpaTransactionManager;
 import org.springframework.orm.jpa.LocalContainerEntityManagerFactoryBean;
 import org.springframework.orm.jpa.SharedEntityManagerCreator;
@@ -84,7 +84,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /** Applies all migrations to an isolated PostgreSQL database supplied by moera.test.database. */
-@EnabledIfSystemProperty(named = "moera.test.database", matches = ".+")
+@WithTestDatabase
 class EntryAttachmentsIT {
 
     private static LocalContainerEntityManagerFactoryBean factoryBean;
@@ -108,11 +108,7 @@ class EntryAttachmentsIT {
 
     @BeforeAll
     static void openDatabase() {
-        var source = new DriverManagerDataSource(
-            System.getProperty("moera.test.database"), System.getProperty("user.name"), ""
-        );
-        new JdbcTemplate(source).execute("CREATE EXTENSION IF NOT EXISTS \"uuid-ossp\"");
-        Flyway.configure().dataSource(source).load().migrate();
+        var source = PostgresTestSupport.migratedDataSource();
         factoryBean = new LocalContainerEntityManagerFactoryBean();
         factoryBean.setDataSource(source);
         factoryBean.setPackagesToScan("org.moera.node.data", "org.moera.node.model.principal");
@@ -222,23 +218,10 @@ class EntryAttachmentsIT {
         });
     }
 
-    @Test
-    void downloadedRemoteMediaUsesLocalChild() {
-        UUID localChildId = child(parentId, true);
-        child(parentId, false);
-        attach(true, true, 0);
-
-        transaction.executeWithoutResult(status -> {
-            var media = entryOperations.getMediaAttachments(revision(), null);
-
-            assertEquals(localChildId.toString(), media.getFirst().getPostingId());
-            assertLocalPostingsNotLoaded();
-        });
-    }
-
-    @Test
-    void downloadedRemoteMediaDoesNotFallBackToRemoteOrAnotherParentsChild() {
-        child(otherParentId, true);
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void downloadedRemoteMediaUsesOnlyTheMatchingLocalChild(boolean sameParent) {
+        UUID localChildId = child(sameParent ? parentId : otherParentId, true);
         child(parentId, false);
         attach(true, true, 0);
 
@@ -246,7 +229,7 @@ class EntryAttachmentsIT {
             var media = entryOperations.getMediaAttachments(revision(), null);
 
             assertEquals(1, media.size());
-            assertNull(media.getFirst().getPostingId());
+            assertEquals(sameParent ? localChildId.toString() : null, media.getFirst().getPostingId());
             assertLocalPostingsNotLoaded();
         });
     }

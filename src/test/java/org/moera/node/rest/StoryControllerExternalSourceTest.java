@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -17,6 +18,7 @@ import org.moera.node.data.StoryRepository;
 import org.moera.node.global.RequestContext;
 import org.moera.node.operations.EntryOperations;
 import org.moera.node.operations.PostingInfoOperations;
+import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import static org.mockito.Mockito.when;
@@ -25,6 +27,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @ExtendWith(MockitoExtension.class)
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class StoryControllerExternalSourceTest {
 
     @Mock
@@ -40,7 +43,9 @@ class StoryControllerExternalSourceTest {
     private PostingInfoOperations postingInfoOperations;
 
     @InjectMocks
-    private StoryController storyController;
+    private final StoryController storyController = new StoryController();
+
+    private final MockMvc mvc = MockMvcBuilders.standaloneSetup(storyController).build();
 
     @Test
     void getByExternalSourceReturnsAllMatchingStoriesWithProtectedMetadata() throws Exception {
@@ -62,8 +67,7 @@ class StoryControllerExternalSourceTest {
         when(requestContext.isPrincipal(Principal.ADMIN, Scope.VIEW_CONTENT)).thenReturn(true);
         when(storyRepository.findByExternalSourceUri(nodeId, external)).thenReturn(List.of(first, second));
 
-        MockMvcBuilders.standaloneSetup(storyController).build()
-            .perform(get("/moera/api/stories").param("external", external))
+        mvc.perform(get("/moera/api/stories").param("external", external))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.length()").value(2))
             .andExpect(jsonPath("$[0].id").value(first.getId().toString()))
@@ -82,8 +86,7 @@ class StoryControllerExternalSourceTest {
         when(requestContext.nodeId()).thenReturn(nodeId);
         when(storyRepository.findByExternalSourceUri(nodeId, external)).thenReturn(List.of());
 
-        MockMvcBuilders.standaloneSetup(storyController).build()
-            .perform(get("/moera/api/stories").param("external", external))
+        mvc.perform(get("/moera/api/stories").param("external", external))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$").isEmpty());
     }

@@ -7,6 +7,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.bouncycastle.jce.provider.BouncyCastleProvider;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -68,44 +70,22 @@ class FcmRelayTest {
         );
     }
 
-    @Test
-    void changedNotViewedIsDelivered() {
+    @ParameterizedTest
+    @CsvSource({
+        "false, news, 4, 1000",
+        "false, news, 3, 1001",
+        "false, explore, 3, 1000",
+        "true, news, 3, 1000"
+    })
+    void deliversDistinctFeedStatuses(boolean otherNode, String feed, int notViewed, long moment) {
         deliver(
             new Delivery(NODE_ID, feedUpdated("news", 3, 1000L)),
-            new Delivery(NODE_ID, feedUpdated("news", 4, 1000L))
+            new Delivery(otherNode ? OTHER_NODE_ID : NODE_ID, feedUpdated(feed, notViewed, moment))
         );
 
-        verifyFeedStatusCalls(2);
-    }
-
-    @Test
-    void changedNotViewedMomentIsDelivered() {
-        deliver(
-            new Delivery(NODE_ID, feedUpdated("news", 3, 1000L)),
-            new Delivery(NODE_ID, feedUpdated("news", 3, 1001L))
+        verify(service, times(2)).feedStatus(
+            anyString(), anyInt(), anyLong(), anyString(), anyLong(), any(byte[].class)
         );
-
-        verifyFeedStatusCalls(2);
-    }
-
-    @Test
-    void identicalNumbersForDifferentFeedsAreDelivered() {
-        deliver(
-            new Delivery(NODE_ID, feedUpdated("news", 3, 1000L)),
-            new Delivery(NODE_ID, feedUpdated("explore", 3, 1000L))
-        );
-
-        verifyFeedStatusCalls(2);
-    }
-
-    @Test
-    void identicalFeedStatusForDifferentNodesIsDelivered() {
-        deliver(
-            new Delivery(NODE_ID, feedUpdated("news", 3, 1000L)),
-            new Delivery(OTHER_NODE_ID, feedUpdated("news", 3, 1000L))
-        );
-
-        verifyFeedStatusCalls(2);
     }
 
     private void deliver(Delivery... deliveries) {
@@ -117,12 +97,6 @@ class FcmRelayTest {
                 ReflectionTestUtils.invokeMethod(fcmRelay, "deliver", delivery.nodeId(), delivery.pushContent());
             }
         }
-    }
-
-    private void verifyFeedStatusCalls(int count) {
-        verify(service, times(count)).feedStatus(
-            anyString(), anyInt(), anyLong(), anyString(), anyLong(), any(byte[].class)
-        );
     }
 
     private static PushContent feedUpdated(String feedName, int notViewed, long notViewedMoment) {

@@ -13,13 +13,11 @@ import java.util.stream.Collectors;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
 
-import org.flywaydb.core.Flyway;
 import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -68,11 +66,11 @@ import org.moera.node.rest.StoryController;
 import org.moera.node.task.Jobs;
 import org.moera.node.userlist.SheriffUserListOperations;
 import org.moera.node.util.ExtendedDuration;
+import org.moera.node.util.PostgresTestSupport;
 import org.moera.node.util.Transaction;
 import org.moera.node.util.Util;
+import org.moera.node.util.WithTestDatabase;
 import org.springframework.data.jpa.repository.support.JpaRepositoryFactory;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.orm.jpa.JpaTransactionManager;
 import org.springframework.orm.jpa.LocalContainerEntityManagerFactoryBean;
 import org.springframework.orm.jpa.SharedEntityManagerCreator;
@@ -102,7 +100,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
-@EnabledIfSystemProperty(named = "moera.test.database", matches = ".+")
+@WithTestDatabase
 class LinkedEntryIT {
 
     private static LocalContainerEntityManagerFactoryBean factoryBean;
@@ -112,6 +110,7 @@ class LinkedEntryIT {
     private TransactionTemplate transaction;
     private LinkedEntryRepository linkedEntryRepository;
     private PostingRepository postingRepository;
+    private StoryRepository storyRepository;
     private LinkedEntryOperations operations;
     private PostingInfoOperations postingInfoOperations;
     private EntryOperations entryOperations;
@@ -122,11 +121,7 @@ class LinkedEntryIT {
 
     @BeforeAll
     static void openDatabase() {
-        var source = new DriverManagerDataSource(
-            System.getProperty("moera.test.database"), System.getProperty("user.name"), ""
-        );
-        new JdbcTemplate(source).execute("CREATE EXTENSION IF NOT EXISTS \"uuid-ossp\"");
-        Flyway.configure().dataSource(source).load().migrate();
+        var source = PostgresTestSupport.migratedDataSource();
         factoryBean = new LocalContainerEntityManagerFactoryBean();
         factoryBean.setDataSource(source);
         factoryBean.setPackagesToScan("org.moera.node.data", "org.moera.node.model.principal");
@@ -153,6 +148,7 @@ class LinkedEntryIT {
         JpaRepositoryFactory repositories = new JpaRepositoryFactory(entityManager);
         linkedEntryRepository = repositories.getRepository(LinkedEntryRepository.class);
         postingRepository = repositories.getRepository(PostingRepository.class);
+        storyRepository = repositories.getRepository(StoryRepository.class);
         nodeId = UUID.randomUUID();
         UniversalContext context = mock(UniversalContext.class);
         when(context.nodeId()).thenReturn(nodeId);
@@ -182,9 +178,7 @@ class LinkedEntryIT {
         ReflectionTestUtils.setField(postingInfoOperations, "requestContext", requestContext);
         ReflectionTestUtils.setField(postingInfoOperations, "linkedEntryRepository", linkedEntryRepository);
         ReflectionTestUtils.setField(postingInfoOperations, "postingRepository", postingRepository);
-        ReflectionTestUtils.setField(
-            postingInfoOperations, "storyRepository", repositories.getRepository(StoryRepository.class)
-        );
+        ReflectionTestUtils.setField(postingInfoOperations, "storyRepository", storyRepository);
         ReflectionTestUtils.setField(postingInfoOperations, "entryOperations", entryOperations);
         ReflectionTestUtils.setField(postingInfoOperations, "directServeOperations", directServeOperations);
         ReflectionTestUtils.setField(
@@ -233,50 +227,39 @@ class LinkedEntryIT {
 
     @ParameterizedTest
     @CsvSource({
-        "false, NONE, true",
-        "true, NONE, true",
-        "false, NO_STORIES, true",
-        "true, NO_STORIES, true",
-        "false, STORY, false",
-        "true, STORY, false",
-        "false, UNPUBLISHED_STORY, false",
-        "true, UNPUBLISHED_STORY, false",
-        "false, LINK, false",
-        "true, LINK, false",
-        "false, HISTORICAL_LINK, false",
-        "true, HISTORICAL_LINK, false",
-        "false, MEDIA_PARENT, false",
-        "true, MEDIA_PARENT, false"
+        "ID, NONE, true",
+        "RECEIVER, NONE, true",
+        "ID, NO_STORIES, true",
+        "RECEIVER, NO_STORIES, true",
+        "ID, STORY, false",
+        "RECEIVER, STORY, false",
+        "ID, UNPUBLISHED_STORY, false",
+        "RECEIVER, UNPUBLISHED_STORY, false",
+        "ID, LINK, false",
+        "RECEIVER, LINK, false",
+        "ID, HISTORICAL_LINK, false",
+        "RECEIVER, HISTORICAL_LINK, false",
+        "ID, MEDIA, false",
+        "RECEIVER, MEDIA, false",
+        "ALL, STORY, false",
+        "ALL, LINK, false",
+        "ALL, MEDIA, false"
     })
-    void deletingFeedStoriesLeavesTheIdentifiedPostingForCleanup(
-        boolean byReceiver, String reference, boolean unlinked
+    void deletingFeedStoriesRequiresDeleteScopeOnlyForUnlinkedPostings(
+        String selector, String reference, boolean unlinked
     ) {
         UUID[] ids = transaction.execute(status -> {
             Posting target = posting(nodeId);
-            target.setReceiverName("remote_0");
-            target.setReceiverEntryId("target");
+            if (!selector.equals("ALL")) {
+                target.setReceiverName("remote_0");
+                target.setReceiverEntryId("target");
+            }
             if (!reference.equals("NO_STORIES")) {
                 story(target, Feed.NEWS, 1);
                 story(target, Feed.NEWS, 2);
             }
-            switch (reference) {
-                case "STORY" -> story(target, Feed.TIMELINE, 3);
-                case "UNPUBLISHED_STORY" -> story(target, null, 3);
-                case "LINK" -> link(posting(nodeId), target);
-                case "HISTORICAL_LINK" -> {
-                    Posting source = posting(nodeId);
-                    link(source, target);
-                    EntryRevision current = new EntryRevision();
-                    current.setId(UUID.randomUUID());
-                    current.setEntry(source);
-                    entityManager.persist(current);
-                    source.setCurrentRevision(current);
-                }
-                case "MEDIA_PARENT" -> {
-                    target.setParentMediaEntry(posting(nodeId));
-                    target.setParentMedia(mediaOwner());
-                }
-                default -> { }
+            if (!reference.equals("NONE") && !reference.equals("NO_STORIES")) {
+                addReference(target, reference);
             }
             Posting unrelated = posting(nodeId);
             unrelated.setReceiverName("remote_0");
@@ -287,16 +270,18 @@ class LinkedEntryIT {
             return new UUID[]{target.getId(), unrelated.getId(), otherNode.getId()};
         });
         UniversalContext context = mock(UniversalContext.class);
-        FeedController controller = deletionController(context);
+        // Updating the feed alone must suffice while the posting is still referenced.
+        RequestContextImpl permissions = deletionRequestContext(null, Scope.NONE, unlinked ? Scope.ALL : Scope.NONE);
+        FeedController controller = deletionController(context, permissions);
 
         transaction.executeWithoutResult(status -> controller.deleteStories(
             Feed.NEWS,
             null,
-            byReceiver ? "remote_0" : null,
-            byReceiver ? "target" : null,
-            byReceiver ? null : ids[0].toString(),
+            selector.equals("RECEIVER") ? "remote_0" : null,
+            selector.equals("RECEIVER") ? "target" : null,
+            selector.equals("ID") ? ids[0].toString() : null,
             null,
-            false
+            selector.equals("ALL")
         ));
 
         transaction.executeWithoutResult(status -> {
@@ -305,13 +290,12 @@ class LinkedEntryIT {
             assertNull(target.getCurrentRevision().getDeletedAt());
             assertNull(target.getDeadline());
             assertEquals(unlinked, unlinkedIds().contains(ids[0]));
-            var stories = new JpaRepositoryFactory(entityManager).getRepository(StoryRepository.class)
-                .findByEntryId(nodeId, ids[0]);
+            var stories = storyRepository.findByEntryId(nodeId, ids[0]);
             assertTrue(stories.stream().noneMatch(story -> Feed.NEWS.equals(story.getFeedName())));
             assertNull(postingRepository.findById(ids[1]).orElseThrow().getDeletedAt());
             assertNull(postingRepository.findById(ids[2]).orElseThrow().getDeletedAt());
         });
-        verify(requestContext, times(reference.equals("NO_STORIES") ? 0 : 2)).send(any(StoryDeletedLiberin.class));
+        verify(context, times(reference.equals("NO_STORIES") ? 0 : 2)).send(any(StoryDeletedLiberin.class));
         verify(context, never()).send(any(PostingDeletedLiberin.class));
     }
 
@@ -338,7 +322,9 @@ class LinkedEntryIT {
             return target.getId();
         });
         UniversalContext context = mock(UniversalContext.class);
-        FeedController controller = deletionController(context);
+        FeedController controller = deletionController(
+            context, deletionRequestContext(null, Scope.NONE, withPostingId ? Scope.NONE : Scope.ALL)
+        );
 
         transaction.executeWithoutResult(status -> controller.deleteStories(
             Feed.NEWS, null, receiver, receiverid, withPostingId ? targetId.toString() : null, null, true
@@ -347,6 +333,7 @@ class LinkedEntryIT {
         transaction.executeWithoutResult(status ->
             assertNull(postingRepository.findById(targetId).orElseThrow().getDeletedAt())
         );
+        verify(context, times(withPostingId ? 0 : 1)).send(any(StoryDeletedLiberin.class));
         verify(context, never()).send(any(PostingDeletedLiberin.class));
     }
 
@@ -421,8 +408,7 @@ class LinkedEntryIT {
             Posting target = postingRepository.findById(targetId).orElseThrow();
             assertNull(target.getDeletedAt());
             assertNull(target.getCurrentRevision().getDeletedAt());
-            StoryRepository stories = new JpaRepositoryFactory(entityManager).getRepository(StoryRepository.class);
-            assertEquals(allowed ? 0 : 2, stories.findByEntryId(nodeId, targetId).size());
+            assertEquals(allowed ? 0 : 2, storyRepository.findByEntryId(nodeId, targetId).size());
             assertEquals(allowed, unlinkedIds().contains(targetId));
         });
         verify(universalContext, never()).send(any(PostingDeletedLiberin.class));
@@ -460,41 +446,6 @@ class LinkedEntryIT {
         verify(universalContext, never()).send(any(PostingDeletedLiberin.class));
     }
 
-    @ParameterizedTest
-    @CsvSource({"false, STORY", "true, STORY", "false, LINK", "true, LINK", "false, MEDIA", "true, MEDIA"})
-    void updateFeedsIsEnoughWhenOtherReferencesKeepThePostingAlive(boolean broad, String reference) {
-        UUID targetId = transaction.execute(status -> {
-            Posting target = posting(nodeId);
-            story(target, Feed.NEWS, 1);
-            switch (reference) {
-                case "STORY" -> story(target, Feed.TIMELINE, 2);
-                case "LINK" -> link(posting(nodeId), target);
-                case "MEDIA" -> {
-                    target.setParentMediaEntry(posting(nodeId));
-                    target.setParentMedia(mediaOwner());
-                }
-                default -> throw new IllegalArgumentException(reference);
-            }
-            return target.getId();
-        });
-        UniversalContext universalContext = mock(UniversalContext.class);
-        FeedController controller = deletionController(
-            universalContext, deletionRequestContext(null, Scope.NONE, Scope.NONE)
-        );
-
-        assertDoesNotThrow(() -> transaction.executeWithoutResult(status ->
-            controller.deleteStories(Feed.NEWS, null, null, null, broad ? null : targetId.toString(), null, broad)
-        ));
-
-        transaction.executeWithoutResult(status -> {
-            assertNull(postingRepository.findById(targetId).orElseThrow().getDeletedAt());
-            StoryRepository stories = new JpaRepositoryFactory(entityManager).getRepository(StoryRepository.class);
-            assertTrue(stories.findByEntryId(nodeId, targetId).stream().noneMatch(s -> Feed.NEWS.equals(s.getFeedName())));
-            assertFalse(unlinkedIds().contains(targetId));
-        });
-        verify(universalContext, never()).send(any(PostingDeletedLiberin.class));
-    }
-
     @Test
     void forbiddenPostingRollsBackTheWholeFeedDeletion() {
         List<UUID> ids = transaction.execute(status -> {
@@ -516,10 +467,9 @@ class LinkedEntryIT {
         ));
 
         transaction.executeWithoutResult(status -> {
-            StoryRepository stories = new JpaRepositoryFactory(entityManager).getRepository(StoryRepository.class);
             for (UUID id : ids) {
                 assertNull(postingRepository.findById(id).orElseThrow().getDeletedAt());
-                assertEquals(1, stories.findByEntryId(nodeId, id).size());
+                assertEquals(1, storyRepository.findByEntryId(nodeId, id).size());
             }
         });
     }
@@ -543,8 +493,7 @@ class LinkedEntryIT {
 
         transaction.executeWithoutResult(status -> {
             assertNull(postingRepository.findById(targetId).orElseThrow().getDeletedAt());
-            StoryRepository stories = new JpaRepositoryFactory(entityManager).getRepository(StoryRepository.class);
-            assertEquals(1, stories.findByEntryId(nodeId, targetId).size());
+            assertEquals(1, storyRepository.findByEntryId(nodeId, targetId).size());
         });
     }
 
@@ -647,11 +596,10 @@ class LinkedEntryIT {
         ));
 
         transaction.executeWithoutResult(status -> {
-            StoryRepository stories = new JpaRepositoryFactory(entityManager).getRepository(StoryRepository.class);
-            assertEquals(remainingFirst, stories.findByEntryId(nodeId, ids.get(0)).size());
-            assertEquals(remainingSecond, stories.findByEntryId(nodeId, ids.get(1)).size());
-            assertEquals(remainingThird, stories.findByEntryId(nodeId, ids.get(2)).size());
-            assertEquals(4, stories.findByEntryId(foreignNodeId, ids.get(3)).size());
+            assertEquals(remainingFirst, storyRepository.findByEntryId(nodeId, ids.get(0)).size());
+            assertEquals(remainingSecond, storyRepository.findByEntryId(nodeId, ids.get(1)).size());
+            assertEquals(remainingThird, storyRepository.findByEntryId(nodeId, ids.get(2)).size());
+            assertEquals(4, storyRepository.findByEntryId(foreignNodeId, ids.get(3)).size());
             assertNull(postingRepository.findById(ids.get(3)).orElseThrow().getDeletedAt());
         });
     }
@@ -675,8 +623,7 @@ class LinkedEntryIT {
         );
 
         transaction.executeWithoutResult(status -> {
-            StoryRepository stories = new JpaRepositoryFactory(entityManager).getRepository(StoryRepository.class);
-            assertTrue(stories.findByEntryId(nodeId, targetId).isEmpty());
+            assertTrue(storyRepository.findByEntryId(nodeId, targetId).isEmpty());
             assertNull(postingRepository.findById(targetId).orElseThrow().getDeletedAt());
         });
     }
@@ -733,26 +680,7 @@ class LinkedEntryIT {
         UUID[] ids = transaction.execute(status -> {
             Posting target = posting(nodeId);
             Story story = story(target, Feed.NEWS, 1);
-            switch (reference) {
-                case "STORY" -> story(target, Feed.TIMELINE, 2);
-                case "UNPUBLISHED_STORY" -> story(target, null, 2);
-                case "LINK", "HISTORICAL_LINK" -> {
-                    Posting source = posting(nodeId);
-                    link(source, target);
-                    if (reference.equals("HISTORICAL_LINK")) {
-                        EntryRevision revision = new EntryRevision();
-                        revision.setId(UUID.randomUUID());
-                        revision.setEntry(source);
-                        entityManager.persist(revision);
-                        source.setCurrentRevision(revision);
-                    }
-                }
-                case "MEDIA" -> {
-                    target.setParentMediaEntry(posting(nodeId));
-                    target.setParentMedia(mediaOwner());
-                }
-                default -> throw new IllegalArgumentException(reference);
-            }
+            addReference(target, reference);
             return new UUID[]{target.getId(), story.getId()};
         });
         UniversalContext universalContext = mock(UniversalContext.class);
@@ -970,9 +898,7 @@ class LinkedEntryIT {
             repositories.getRepository(EntryAttachmentRepository.class));
         StoryOperations storyOperations = new StoryOperations();
         ReflectionTestUtils.setField(storyOperations, "universalContext", cleanupContext);
-        ReflectionTestUtils.setField(
-            storyOperations, "storyRepository", repositories.getRepository(StoryRepository.class)
-        );
+        ReflectionTestUtils.setField(storyOperations, "storyRepository", storyRepository);
         PostingOperations postingOperations = new PostingOperations();
         ReflectionTestUtils.setField(postingOperations, "requestCounter", mock(RequestCounter.class));
         ReflectionTestUtils.setField(postingOperations, "universalContext", cleanupContext);
@@ -997,15 +923,6 @@ class LinkedEntryIT {
         return context;
     }
 
-    private FeedController deletionController(UniversalContext context) {
-        RequestContextImpl adminContext = deletionRequestContext(null, Scope.NONE, Scope.ALL);
-        when(requestContext.nodeName()).thenReturn("alice_0");
-        when(requestContext.isPrincipal(any(), any(), any())).thenAnswer(invocation -> adminContext.isPrincipal(
-            invocation.getArgument(0), invocation.getArgument(1), invocation.getArgument(2)
-        ));
-        return deletionController(context, requestContext);
-    }
-
     private FeedController deletionController(
         UniversalContext context, RequestContext deletionContext
     ) {
@@ -1021,8 +938,7 @@ class LinkedEntryIT {
     ) {
         StoryController controller = new StoryController();
         ReflectionTestUtils.setField(controller, "requestContext", deletionContext);
-        ReflectionTestUtils.setField(controller, "storyRepository",
-            new JpaRepositoryFactory(entityManager).getRepository(StoryRepository.class));
+        ReflectionTestUtils.setField(controller, "storyRepository", storyRepository);
         Transaction tx = new Transaction();
         ReflectionTestUtils.setField(tx, "txManager", new JpaTransactionManager(factory));
         ReflectionTestUtils.setField(tx, "universalContext", context);
@@ -1050,8 +966,7 @@ class LinkedEntryIT {
         var storyOperations = new StoryOperations();
         ReflectionTestUtils.setField(storyOperations, "universalContext", context);
         ReflectionTestUtils.setField(storyOperations, "entityManager", entityManager);
-        ReflectionTestUtils.setField(storyOperations, "storyRepository",
-            new JpaRepositoryFactory(entityManager).getRepository(StoryRepository.class));
+        ReflectionTestUtils.setField(storyOperations, "storyRepository", storyRepository);
         ReflectionTestUtils.setField(storyOperations, "postingRepository", postingRepository);
         return storyOperations;
     }
@@ -1083,7 +998,6 @@ class LinkedEntryIT {
         when(options.getBool("posting.picked.hide-on-delete")).thenReturn(hidePicked);
         when(options.getBool("posting.referenced.hide-on-delete")).thenReturn(hideReferenced);
         when(options.getDuration("posting.deleted.lifetime")).thenReturn(ExtendedDuration.NEVER);
-        var storyRepository = new JpaRepositoryFactory(entityManager).getRepository(StoryRepository.class);
         var storyOperations = new StoryOperations();
         ReflectionTestUtils.setField(storyOperations, "universalContext", context);
         ReflectionTestUtils.setField(storyOperations, "storyRepository", storyRepository);
@@ -1100,15 +1014,7 @@ class LinkedEntryIT {
             target.setReceiverEntryId("original");
             target.setViewPrincipal(Principal.PUBLIC);
             story(target, Feed.NEWS, 1);
-            Posting source = posting(nodeId);
-            link(source, referenced ? target : posting(nodeId));
-            if (historical) {
-                EntryRevision revision = new EntryRevision();
-                revision.setId(UUID.randomUUID());
-                revision.setEntry(source);
-                entityManager.persist(revision);
-                source.setCurrentRevision(revision);
-            }
+            addReference(referenced ? target : posting(nodeId), historical ? "HISTORICAL_LINK" : "LINK");
             return target.getId();
         });
 
@@ -1496,6 +1402,29 @@ class LinkedEntryIT {
             });
             return statistics.getPrepareStatementCount();
         });
+    }
+
+    private void addReference(Posting target, String reference) {
+        switch (reference) {
+            case "STORY" -> story(target, Feed.TIMELINE, 3);
+            case "UNPUBLISHED_STORY" -> story(target, null, 3);
+            case "LINK", "HISTORICAL_LINK" -> {
+                Posting source = posting(nodeId);
+                link(source, target);
+                if (reference.equals("HISTORICAL_LINK")) {
+                    EntryRevision revision = new EntryRevision();
+                    revision.setId(UUID.randomUUID());
+                    revision.setEntry(source);
+                    entityManager.persist(revision);
+                    source.setCurrentRevision(revision);
+                }
+            }
+            case "MEDIA" -> {
+                target.setParentMediaEntry(posting(nodeId));
+                target.setParentMedia(mediaOwner());
+            }
+            default -> throw new IllegalArgumentException(reference);
+        }
     }
 
     private Story story(Posting posting, String feedName, long moment) {

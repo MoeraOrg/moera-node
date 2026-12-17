@@ -3,28 +3,48 @@ package org.moera.node.rest;
 import java.util.UUID;
 import jakarta.persistence.EntityManager;
 
+import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
 import org.moera.lib.node.types.Result;
 import org.moera.lib.node.types.StoryType;
 import org.moera.lib.node.types.validate.ValidationFailure;
 import org.moera.node.data.Feed;
 import org.moera.node.global.RequestContext;
 import org.moera.node.operations.StoryOperations;
-import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+@ExtendWith(MockitoExtension.class)
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class FeedControllerDeleteStoriesTest {
+
+    @Mock
+    private EntityManager entityManager;
+
+    @Mock
+    private RequestContext requestContext;
+
+    @Mock
+    private StoryOperations storyOperations;
+
+    @InjectMocks
+    private final FeedController controller = new FeedController();
+
+    private final MockMvc mvc = MockMvcBuilders.standaloneSetup(controller).build();
 
     @ParameterizedTest
     @CsvSource({
@@ -38,13 +58,6 @@ class FeedControllerDeleteStoriesTest {
     void invalidPostingIdReturnsSuccessWithoutAccessingData(
         String postingid, boolean unrestricted, boolean withReceiver
     ) throws Exception {
-        EntityManager entityManager = mock(EntityManager.class);
-        RequestContext requestContext = mock(RequestContext.class);
-        StoryOperations storyOperations = mock(StoryOperations.class);
-        FeedController controller = new FeedController();
-        ReflectionTestUtils.setField(controller, "entityManager", entityManager);
-        ReflectionTestUtils.setField(controller, "requestContext", requestContext);
-        ReflectionTestUtils.setField(controller, "storyOperations", storyOperations);
         var request = delete("/moera/api/feeds/timeline/stories").param("postingid", postingid);
         if (unrestricted) {
             request.param("unrestricted", "true");
@@ -53,7 +66,7 @@ class FeedControllerDeleteStoriesTest {
             request.param("receiver", "remote_0").param("receiverid", "target");
         }
 
-        MockMvcBuilders.standaloneSetup(controller).build().perform(request)
+        mvc.perform(request)
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.errorCode").value("ok"));
 
@@ -78,12 +91,6 @@ class FeedControllerDeleteStoriesTest {
     void rejectsCatastrophicDeletionBeforeAccessingStories(
         StoryType type, String receiver, String receiverid, String postingid, Boolean recommended
     ) {
-        EntityManager entityManager = mock(EntityManager.class);
-        StoryOperations storyOperations = mock(StoryOperations.class);
-        FeedController controller = new FeedController();
-        ReflectionTestUtils.setField(controller, "entityManager", entityManager);
-        ReflectionTestUtils.setField(controller, "storyOperations", storyOperations);
-
         ValidationFailure failure = assertThrows(
             ValidationFailure.class,
             () -> controller.deleteStories(Feed.TIMELINE, type, receiver, receiverid, postingid, recommended, false)
@@ -109,10 +116,6 @@ class FeedControllerDeleteStoriesTest {
     void allowsRestrictedDeletionOrExplicitOverride(
         StoryType type, String receiver, String receiverid, String postingid, Boolean recommended, boolean unrestricted
     ) {
-        StoryOperations storyOperations = mock(StoryOperations.class);
-        FeedController controller = new FeedController();
-        ReflectionTestUtils.setField(controller, "storyOperations", storyOperations);
-
         assertSame(
             Result.OK,
             controller.deleteStories(Feed.TIMELINE, type, receiver, receiverid, postingid, recommended, unrestricted)

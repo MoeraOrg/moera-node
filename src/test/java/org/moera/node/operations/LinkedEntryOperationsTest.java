@@ -5,6 +5,8 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.moera.lib.Rules;
 import org.moera.lib.node.types.body.Body;
@@ -119,10 +121,15 @@ class LinkedEntryOperationsTest {
         verifyNoInteractions(pickerPool);
     }
 
-    @Test
-    void mediaPostingsDoNotStoreOrDownloadReferences() {
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void mediaPostingsDoNotStoreOrDownloadReferences(boolean hasParentEntry) {
         EntryRevision revision = revision("remote", "target");
-        revision.getEntry().setParentMediaEntry(new Posting());
+        if (hasParentEntry) {
+            revision.getEntry().setParentMediaEntry(new Posting());
+        } else {
+            revision.getEntry().setParentMedia(new MediaFileOwner());
+        }
 
         operations.create(revision);
 
@@ -139,17 +146,6 @@ class LinkedEntryOperationsTest {
         LinkedEntry link = revision.getLinkedEntries().iterator().next();
         assertNull(link.getLinkedEntry());
         verifyNoInteractions(pickerPool);
-    }
-
-    @Test
-    void mediaPostingWithoutAParentEntryDoesNotStoreReferences() {
-        EntryRevision revision = revision("remote", "target");
-        revision.getEntry().setParentMedia(new MediaFileOwner());
-
-        operations.create(revision);
-
-        assertTrue(revision.getLinkedEntries().isEmpty());
-        verifyNoInteractions(linkedEntryRepository, postingRepository, pickerPool);
     }
 
     @Test

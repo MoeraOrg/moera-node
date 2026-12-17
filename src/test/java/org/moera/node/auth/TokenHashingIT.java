@@ -13,7 +13,6 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.moera.lib.node.types.Scope;
 import org.moera.lib.node.types.TokenInfo;
 import org.moera.lib.node.types.TokenUpdate;
@@ -31,10 +30,11 @@ import org.moera.node.model.event.TokenUpdatedEvent;
 import org.moera.node.option.Options;
 import org.moera.node.rest.TokenController;
 import org.moera.node.util.ExtendedDuration;
+import org.moera.node.util.PostgresTestSupport;
 import org.moera.node.util.Util;
+import org.moera.node.util.WithTestDatabase;
 import org.springframework.data.jpa.repository.support.JpaRepositoryFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.orm.jpa.JpaTransactionManager;
 import org.springframework.orm.jpa.LocalContainerEntityManagerFactoryBean;
 import org.springframework.orm.jpa.SharedEntityManagerCreator;
@@ -51,7 +51,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 /** Run against an isolated, empty PostgreSQL database; upgrades an existing token through the migrations. */
-@EnabledIfSystemProperty(named = "moera.test.database", matches = ".+")
+@WithTestDatabase
 class TokenHashingIT {
 
     private static final String SECRET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopq";
@@ -70,11 +70,7 @@ class TokenHashingIT {
     @BeforeAll
     static void openDatabase() {
         Security.addProvider(new BouncyCastleProvider());
-        var source = new DriverManagerDataSource(
-            System.getProperty("moera.test.database"),
-            System.getProperty("user.name"),
-            ""
-        );
+        var source = PostgresTestSupport.dataSource();
         jdbc = new JdbcTemplate(source);
         jdbc.execute("CREATE EXTENSION IF NOT EXISTS \"uuid-ossp\"");
         Flyway.configure().dataSource(source).target("319").load().migrate();

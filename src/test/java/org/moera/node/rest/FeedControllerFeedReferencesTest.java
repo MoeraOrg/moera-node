@@ -9,9 +9,12 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.moera.lib.node.types.FeedReference;
 import org.moera.lib.node.types.Scope;
 import org.moera.lib.node.types.StoryInfo;
 import org.moera.lib.node.types.principal.Principal;
@@ -38,36 +41,17 @@ class FeedControllerFeedReferencesTest {
     @InjectMocks
     private FeedController feedController;
 
-    @Test
-    void postingInFeedIncludesReferencesFromAllFeedsForAdmin() {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void onlyAdminsSeeNewsFeedReferences(boolean admin) {
         Story timeline = postingWithStories();
-        when(requestContext.isPrincipal(Principal.ADMIN, Scope.VIEW_FEEDS)).thenReturn(true);
-        when(entryOperations.getMediaAttachments(any(), any())).thenReturn(java.util.List.of());
+        when(requestContext.isPrincipal(Principal.ADMIN, Scope.VIEW_FEEDS)).thenReturn(admin);
 
-        StoryInfo storyInfo = ReflectionTestUtils.invokeMethod(feedController, "buildStoryInfo", timeline, entryOperations);
+        StoryInfo info = buildStoryInfo(timeline);
 
-        Assertions.assertNotNull(storyInfo);
         Assertions.assertEquals(
-            Set.of(Feed.TIMELINE, Feed.NEWS),
-            storyInfo.getPosting().getFeedReferences().stream()
-                .map(reference -> reference.getFeedName())
-                .collect(Collectors.toSet())
-        );
-    }
-
-    @Test
-    void postingInFeedHidesAdminFeedReferencesFromPublicClient() {
-        Story timeline = postingWithStories();
-        when(entryOperations.getMediaAttachments(any(), any())).thenReturn(java.util.List.of());
-
-        StoryInfo storyInfo = ReflectionTestUtils.invokeMethod(feedController, "buildStoryInfo", timeline, entryOperations);
-
-        Assertions.assertNotNull(storyInfo);
-        Assertions.assertEquals(
-            Set.of(Feed.TIMELINE),
-            storyInfo.getPosting().getFeedReferences().stream()
-                .map(reference -> reference.getFeedName())
-                .collect(Collectors.toSet())
+            admin ? Set.of(Feed.TIMELINE, Feed.NEWS) : Set.of(Feed.TIMELINE),
+            info.getPosting().getFeedReferences().stream().map(FeedReference::getFeedName).collect(Collectors.toSet())
         );
     }
 
@@ -81,11 +65,9 @@ class FeedControllerFeedReferencesTest {
         timeline.getEntry().getStories().stream()
             .filter(story -> Feed.NEWS.equals(story.getFeedName()))
             .forEach(story -> story.setPublishedAt(Timestamp.from(Instant.ofEpochSecond(500))));
-        when(entryOperations.getMediaAttachments(any(), any())).thenReturn(java.util.List.of());
 
-        StoryInfo storyInfo = ReflectionTestUtils.invokeMethod(feedController, "buildStoryInfo", timeline, entryOperations);
+        StoryInfo storyInfo = buildStoryInfo(timeline);
 
-        Assertions.assertNotNull(storyInfo);
         Assertions.assertEquals(1000L, storyInfo.getPosting().getEarliestPublishedAt());
     }
 
@@ -97,9 +79,8 @@ class FeedControllerFeedReferencesTest {
         hidden.setPublishedAt(Timestamp.from(Instant.ofEpochSecond(1000)));
         hidden.setViewPrincipal(Principal.ADMIN);
         timeline.getEntry().addStory(hidden);
-        when(entryOperations.getMediaAttachments(any(), any())).thenReturn(java.util.List.of());
 
-        StoryInfo info = ReflectionTestUtils.invokeMethod(feedController, "buildStoryInfo", timeline, entryOperations);
+        StoryInfo info = buildStoryInfo(timeline);
 
         Assertions.assertEquals(1, info.getPosting().getFeedReferences().size());
         Assertions.assertEquals(timeline.getId().toString(), info.getPosting().getFeedReferences().getFirst().getStoryId());
@@ -115,12 +96,17 @@ class FeedControllerFeedReferencesTest {
             .orElseThrow();
         news.setPublishedAt(Timestamp.from(Instant.ofEpochSecond(500)));
         timeline.getEntry().removeStory(timeline);
-        when(entryOperations.getMediaAttachments(any(), any())).thenReturn(java.util.List.of());
 
-        StoryInfo storyInfo = ReflectionTestUtils.invokeMethod(feedController, "buildStoryInfo", news, entryOperations);
+        StoryInfo storyInfo = buildStoryInfo(news);
 
-        Assertions.assertNotNull(storyInfo);
         Assertions.assertNull(storyInfo.getPosting().getEarliestPublishedAt());
+    }
+
+    private StoryInfo buildStoryInfo(Story story) {
+        when(entryOperations.getMediaAttachments(any(), any())).thenReturn(java.util.List.of());
+        StoryInfo info = ReflectionTestUtils.invokeMethod(feedController, "buildStoryInfo", story, entryOperations);
+        Assertions.assertNotNull(info);
+        return info;
     }
 
     private static Story postingWithStories() {

@@ -37,23 +37,16 @@ public class RemoteMediaUtilTest {
     }
 
     @Test
-    void durationIsIncludedInRemoteMediaInfo() {
+    void remoteMediaInfoIncludesDurationAndRecognizedText() {
         RemoteMediaFile remoteMediaFile = new RemoteMediaFile();
         remoteMediaFile.setId(UUID.randomUUID());
         remoteMediaFile.setDuration(12.345f);
-
-        Assertions.assertEquals(12.345f, RemoteMediaInfoUtil.build(remoteMediaFile, null).getDuration());
-    }
-
-    @Test
-    void recognizedTextIsIncludedInRemoteMediaInfo() {
-        RemoteMediaFile remoteMediaFile = new RemoteMediaFile();
-        remoteMediaFile.setId(UUID.randomUUID());
         remoteMediaFile.setRecognizedText("recognized text");
 
-        Assertions.assertEquals(
-            "recognized text", RemoteMediaInfoUtil.build(remoteMediaFile, null).getTextContent()
-        );
+        var info = RemoteMediaInfoUtil.build(remoteMediaFile, null);
+
+        Assertions.assertEquals(12.345f, info.getDuration());
+        Assertions.assertEquals("recognized text", info.getTextContent());
     }
 
 }

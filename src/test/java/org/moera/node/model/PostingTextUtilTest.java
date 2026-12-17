@@ -10,27 +10,16 @@ import org.moera.node.data.Entry;
 public class PostingTextUtilTest {
 
     @Test
-    void externalSourceUrisAreCopiedToEntry() {
-        PostingText postingText = new PostingText();
-        postingText.setExternalSourceUri(List.of("https://one.example/post", "https://two.example/post"));
+    void externalSourceUrisAreCopiedAndRecognizedAsUnchanged() {
+        var text = new PostingText();
+        var sources = List.of("https://one.example/item", "https://two.example/item");
+        text.setExternalSourceUri(sources);
         Entry entry = new Entry();
 
-        PostingTextUtil.toEntry(postingText, entry);
+        PostingTextUtil.toEntry(text, entry);
 
-        Assertions.assertArrayEquals(
-            new String[]{"https://one.example/post", "https://two.example/post"},
-            entry.getExternalSourceUri()
-        );
-    }
-
-    @Test
-    void equalExternalSourceUrisDoNotMarkPostingAsChanged() {
-        PostingText postingText = new PostingText();
-        postingText.setExternalSourceUri(List.of("https://one.example/post", "https://two.example/post"));
-        Entry entry = new Entry();
-        entry.setExternalSourceUri(new String[]{"https://one.example/post", "https://two.example/post"});
-
-        Assertions.assertTrue(PostingTextUtil.sameAsEntry(postingText, entry));
+        Assertions.assertArrayEquals(sources.toArray(String[]::new), entry.getExternalSourceUri());
+        Assertions.assertTrue(PostingTextUtil.sameAsEntry(text, entry));
     }
 
 }

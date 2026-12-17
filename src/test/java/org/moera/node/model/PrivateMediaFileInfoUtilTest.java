@@ -4,6 +4,8 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.moera.node.data.MediaFile;
 import org.moera.node.data.MediaFileOwner;
 import org.moera.node.media.MediaOperations;
@@ -34,29 +36,15 @@ public class PrivateMediaFileInfoUtilTest {
         );
     }
 
-    @Test
-    void compressedMediaIdIsAbsentWhileCompressionIsIncomplete() {
-        Assertions.assertNull(build(true, true).getCompressedMediaId());
-    }
+    @ParameterizedTest
+    @CsvSource({"false, false, false", "false, true, false", "true, false, false", "true, true, true"})
+    void pendingCompressionRequiresBothFlags(boolean uncompressed, boolean downsize, boolean pending) {
+        MediaFileOwner owner = owner(uncompressed, downsize);
+        var info = PrivateMediaFileInfoUtil.build(owner, null, null);
 
-    @Test
-    void uncompressedIsExposedOnlyForDownsizeOwnerOfUncompressedFile() {
-        Assertions.assertNull(build(false, false).getUncompressed());
-        Assertions.assertNull(build(false, true).getUncompressed());
-        Assertions.assertNull(build(true, false).getUncompressed());
-        Assertions.assertEquals(true, build(true, true).getUncompressed());
-    }
-
-    @Test
-    void awaitingVideoCompressionUsesBothFlags() {
-        Assertions.assertFalse(MediaOperations.awaitingVideoCompression(owner(false, false)));
-        Assertions.assertFalse(MediaOperations.awaitingVideoCompression(owner(false, true)));
-        Assertions.assertFalse(MediaOperations.awaitingVideoCompression(owner(true, false)));
-        Assertions.assertTrue(MediaOperations.awaitingVideoCompression(owner(true, true)));
-    }
-
-    private static org.moera.lib.node.types.PrivateMediaFileInfo build(boolean uncompressed, boolean downsize) {
-        return PrivateMediaFileInfoUtil.build(owner(uncompressed, downsize), null, null);
+        Assertions.assertEquals(pending, MediaOperations.awaitingVideoCompression(owner));
+        Assertions.assertEquals(pending ? Boolean.TRUE : null, info.getUncompressed());
+        Assertions.assertNull(info.getCompressedMediaId());
     }
 
     private static MediaFileOwner owner(boolean uncompressed, boolean downsize) {

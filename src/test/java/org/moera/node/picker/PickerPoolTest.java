@@ -14,6 +14,8 @@ import java.util.concurrent.BlockingQueue;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.moera.lib.node.types.DomainInfo;
 import org.moera.node.data.Pick;
 import org.moera.node.data.PickRepository;
@@ -149,31 +151,19 @@ class PickerPoolTest {
         assertTrue(tasks.isEmpty());
     }
 
-    @Test
-    void recentPickIsRetriedWhenDue() {
+    @ParameterizedTest
+    @CsvSource({"-1, true", "3600, false"})
+    void recentPickIsRetainedAndRetriedOnlyWhenDue(long secondsUntilRetry, boolean due) {
         Pick pick = storedPick();
         pick.setCreatedAt(Timestamp.from(Instant.now().minus(5, ChronoUnit.HOURS)));
-        pick.setRetryAt(Timestamp.from(Instant.now().minus(1, ChronoUnit.SECONDS)));
+        pick.setRetryAt(Timestamp.from(Instant.now().plusSeconds(secondsUntilRetry)));
 
         pool.init();
         pool.retry();
 
         assertTrue(stored.containsKey(pick.getId()));
-        assertTrue(pick.isRunning());
-        assertEquals(1, tasks.size());
-    }
-
-    @Test
-    void recentPickIsRetainedUntilRetryIsDue() {
-        Pick pick = storedPick();
-        pick.setRetryAt(Timestamp.from(Instant.now().plus(1, ChronoUnit.HOURS)));
-
-        pool.init();
-        pool.retry();
-
-        assertTrue(stored.containsKey(pick.getId()));
-        assertFalse(pick.isRunning());
-        assertTrue(tasks.isEmpty());
+        assertEquals(due, pick.isRunning());
+        assertEquals(due ? 1 : 0, tasks.size());
     }
 
     @Test

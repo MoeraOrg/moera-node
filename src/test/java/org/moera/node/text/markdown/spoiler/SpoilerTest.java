@@ -11,6 +11,8 @@ import com.vladsch.flexmark.util.data.MutableDataSet;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 class SpoilerTest {
     final private static DataHolder OPTIONS = new MutableDataSet()
@@ -23,19 +25,16 @@ class SpoilerTest {
         Assertions.assertEquals(expectedResult, RENDERER.render(PARSER.parse(input)));
     }
 
-    @Test
-    public void onePipeIsNotEnough() {
-        assertRendering("|foo|", "<p>|foo|</p>\n");
-    }
-
-    @Test
-    public void twoPipesYay() {
-        assertRendering("||foo||", "<p><mr-spoiler>foo</mr-spoiler></p>\n");
-    }
-
-    @Test
-    public void fourPipesNope() {
-        assertRendering("foo ||||", "<p>foo ||||</p>\n");
+    @ParameterizedTest
+    @CsvSource({
+        "|foo|, |foo|",
+        "||foo||, <mr-spoiler>foo</mr-spoiler>",
+        "foo ||||, foo ||||",
+        "|||foo|||, |<mr-spoiler>foo</mr-spoiler>|",
+        "||foo|||, <mr-spoiler>foo</mr-spoiler>|"
+    })
+    void rendersPipeDelimiters(String input, String expected) {
+        assertRendering(input, "<p>" + expected + "</p>\n");
     }
 
     @Test
@@ -45,17 +44,7 @@ class SpoilerTest {
     }
 
     @Test
-    public void threeInnerThree() {
-        assertRendering("|||foo|||", "<p>|<mr-spoiler>foo</mr-spoiler>|</p>\n");
-    }
-
-    @Test
-    public void twoInnerThree() {
-        assertRendering("||foo|||", "<p><mr-spoiler>foo</mr-spoiler>|</p>\n");
-    }
-
-    @Test
-    public void tildesInside() {
+    void consecutivePipesBetweenSpoilers() {
         assertRendering("||foo|bar||", "<p><mr-spoiler>foo|bar</mr-spoiler></p>\n");
         assertRendering("||foo||bar||", "<p><mr-spoiler>foo</mr-spoiler>bar||</p>\n");
         assertRendering("||foo|||bar||", "<p><mr-spoiler>foo</mr-spoiler>|bar||</p>\n");

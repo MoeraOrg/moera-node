@@ -2,18 +2,16 @@ package org.moera.node.media;
 
 import java.lang.reflect.Proxy;
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
-
 import jakarta.persistence.EntityManager;
 
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.ThrowingSupplier;
 import org.moera.lib.node.exception.MoeraNodeException;
 import org.moera.lib.node.types.PrivateMediaFileInfo;
 import org.moera.node.data.MediaFile;
@@ -60,8 +58,7 @@ public class MediaManagerTest {
     }
 
     @Test
-    @SuppressWarnings("unchecked")
-    void existingOwnerIsReturnedDuringConcurrentDownload() throws Exception {
+    void existingOwnerIsReturnedDuringConcurrentDownload() {
         UUID nodeId = UUID.randomUUID();
         UniversalContext context = mock(UniversalContext.class);
         when(context.nodeId()).thenReturn(nodeId);
@@ -71,40 +68,15 @@ public class MediaManagerTest {
         MediaManager manager = new MediaManager();
         ReflectionTestUtils.setField(manager, "universalContext", context);
         ReflectionTestUtils.setField(manager, "mediaFileOwnerRepository", owners);
-        var locks = (ParametrizedLock<String>) ReflectionTestUtils.getField(manager, "mediaFileLocks");
-        CountDownLatch downloading = new CountDownLatch(1);
-        CountDownLatch release = new CountDownLatch(1);
-        CompletableFuture<Void> download = CompletableFuture.runAsync(() -> {
-            try (var ignored = locks.lock("hash")) {
-                downloading.countDown();
-                Assertions.assertTrue(release.await(10, TimeUnit.SECONDS));
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new IllegalStateException(e);
-            }
-        });
-        try {
-            Assertions.assertTrue(downloading.await(5, TimeUnit.SECONDS));
-            CompletableFuture<MediaFileOwner> result = CompletableFuture.supplyAsync(() -> {
-                try {
-                    return manager.ownPreparedPrivateMedia(
-                        new MediaManager.PreparedPrivateMedia("hash", "title", null), null
-                    );
-                } catch (MoeraNodeException e) {
-                    throw new java.util.concurrent.CompletionException(e);
-                }
-            });
 
-            Assertions.assertSame(existing, result.get(1, TimeUnit.SECONDS));
-        } finally {
-            release.countDown();
-            download.get(5, TimeUnit.SECONDS);
-        }
+        var prepared = new MediaManager.PreparedPrivateMedia("hash", "title", null);
+        var owner = duringDownload(manager, () -> manager.ownPreparedPrivateMedia(prepared, null));
+
+        Assertions.assertSame(existing, owner);
     }
 
     @Test
-    @SuppressWarnings("unchecked")
-    void cachedMediaIsReturnedDuringConcurrentDownload() throws Exception {
+    void cachedMediaIsReturnedDuringConcurrentDownload() {
         UUID nodeId = UUID.randomUUID();
         UniversalContext context = mock(UniversalContext.class);
         when(context.nodeId()).thenReturn(nodeId);
@@ -121,36 +93,21 @@ public class MediaManagerTest {
         ReflectionTestUtils.setField(manager, "mediaFileOwnerRepository", owners);
         ReflectionTestUtils.setField(manager, "remoteMediaCacheRepository", caches);
         ReflectionTestUtils.setField(manager, "tx", new Transaction());
-        var locks = (ParametrizedLock<String>) ReflectionTestUtils.getField(manager, "mediaFileLocks");
-        CountDownLatch downloading = new CountDownLatch(1);
-        CountDownLatch release = new CountDownLatch(1);
-        CompletableFuture<Void> download = CompletableFuture.runAsync(() -> {
-            try (var ignored = locks.lock("hash")) {
-                downloading.countDown();
-                Assertions.assertTrue(release.await(10, TimeUnit.SECONDS));
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new IllegalStateException(e);
-            }
-        });
-        try {
-            Assertions.assertTrue(downloading.await(5, TimeUnit.SECONDS));
-            PrivateMediaFileInfo info = new PrivateMediaFileInfo();
-            info.setId("media-id");
-            info.setHash("hash");
-            CompletableFuture<MediaManager.PreparedPrivateMedia> result = CompletableFuture.supplyAsync(() -> {
-                try {
-                    return manager.preparePrivateMedia("remote", "carte", info, 1024, null);
-                } catch (MoeraNodeException e) {
-                    throw new java.util.concurrent.CompletionException(e);
-                }
-            });
+        PrivateMediaFileInfo info = new PrivateMediaFileInfo();
+        info.setId("media-id");
+        info.setHash("hash");
 
-            MediaManager.PreparedPrivateMedia prepared = result.get(1, TimeUnit.SECONDS);
-            Assertions.assertEquals("hash", prepared.mediaFileId());
-        } finally {
-            release.countDown();
-            download.get(5, TimeUnit.SECONDS);
+        var prepared = duringDownload(manager, () -> manager.preparePrivateMedia("remote", "carte", info, 1024, null));
+
+        Assertions.assertEquals("hash", prepared.mediaFileId());
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T> T duringDownload(MediaManager manager, ThrowingSupplier<T> lookup) {
+        var locks = (ParametrizedLock<String>) ReflectionTestUtils.getField(manager, "mediaFileLocks");
+        try (var ignored = locks.lock("hash")) {
+            // Run the lookup on another thread so it cannot reenter the download lock.
+            return Assertions.assertTimeoutPreemptively(Duration.ofSeconds(1), lookup);
         }
     }
 

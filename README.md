@@ -51,6 +51,49 @@ http://moera.org/development/development-environment.html
 8. If you use your own [naming server][1], make sure its location is set
    correctly in node settings.
 
+## Running tests
+
+Run Maven from the project root. A full check requires both the unit tests
+and the integration tests.
+
+### Unit tests
+
+For everyday development, run `mvn -Pfast-tests test`. This profile runs up
+to four test classes in parallel, keeps methods within each class sequential
+and limits JIT compilation in the test JVM. Unit tests require no database.
+
+To speed up Maven startup as well, limit JIT compilation for Maven itself.
+
+```sh
+MAVEN_OPTS="${MAVEN_OPTS:-} -XX:TieredStopAtLevel=1" mvn -Pfast-tests test
+```
+
+Use `mvn test` for a sequential run with the default JVM settings. To run
+a single class, use `mvn -Pfast-tests -Dtest=ImageScalerTest test`.
+
+The fast profile loads the Byte Buddy agent for Mockito automatically.
+On JDK 25, set `MOERA_BYTE_BUDDY_AGENT` to the full path of
+`byte-buddy-agent-<version>.jar` in your local Maven repository and add
+`-DargLine="-javaagent:$MOERA_BYTE_BUDDY_AGENT"` to Maven commands **without**
+`-Pfast-tests`, including the integration test command below.
+
+### Integration tests
+
+Use a **fresh, disposable PostgreSQL database** for each full run. The tests
+apply migrations and write data. The PostgreSQL role must be able to create
+databases and install the `uuid-ossp` extension. By default, the tests
+connect as your operating system user.
+
+```sh
+createdb -h localhost moera_node_test &&
+  mvn -Dtest='*IT' -Dsurefire.runOrder=alphabetical \
+    -Dmoera.test.database=jdbc:postgresql://localhost/moera_node_test test
+```
+
+Alphabetical order runs `TokenHashingIT` first, while the database is still
+empty. Without `moera.test.database`, JUnit skips the integration tests.
+Discard the test database after the run.
+
 [1]: https://github.com/MoeraOrg/moera-naming
 [2]: https://moera.org/administration/installation/create-db.html
 [3]: https://moera.org/administration/installation/config.html
