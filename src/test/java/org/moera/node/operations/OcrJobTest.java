@@ -29,6 +29,7 @@ import org.moera.node.data.MediaFileOwnerRepository;
 import org.moera.node.data.MediaFileRepository;
 import org.moera.node.data.PendingJob;
 import org.moera.node.data.PendingJobRepository;
+import org.moera.node.data.RecognitionStatus;
 import org.moera.node.media.DirectServeOperations;
 import org.moera.node.media.MediaFileContent;
 import org.moera.node.media.MediaOperations;
@@ -153,17 +154,47 @@ class OcrJobTest {
 
         assertTrue(state.isEngine2Completed());
         assertEquals(List.of("2"), engines);
+        verify(files).recordEngine2Result("hash", RecognitionStatus.EMPTY, text, null);
+        verify(files, never()).recordEngine3Result(any(), any());
         verify(files).recognized(eq("hash"), isNull(), any());
         verifyNoInteractions(owners);
     }
 
     @Test
     void acceptedTextIsNormalizedWithoutEngine3() {
-        respond("  This is a simple\n  English sentence. ");
+        String rawText = "  This is a simple\n  English sentence. ";
+        respond(rawText);
         job().execute();
 
         assertEquals(List.of("2"), engines);
+        verify(files).recordEngine2Result("hash", RecognitionStatus.GOOD, rawText, 0.0);
+        verify(files, never()).recordEngine3Result(any(), any());
         verify(files).recognized(eq("hash"), eq("This is a simple English sentence."), any());
+    }
+
+    @Test
+    void unrecognizedLanguageSkipsSpellingCheckAndUsesEngine3() {
+        respond("12345", "12345");
+        job().execute();
+
+        assertEquals(List.of("2", "3"), engines);
+        verify(files).recordEngine2Result("hash", RecognitionStatus.UNRECOGNIZED_LANGUAGE, "12345", null);
+        verify(files).recordEngine3Result("hash", RecognitionStatus.GOOD);
+        verify(files).recognized(eq("hash"), eq("12345"), any());
+    }
+
+    @Test
+    void gibberishKeepsRawTextAndErrorRatioOfNormalizedText() {
+        String misspelling = "xzqzxqzxqzxqzxqz";
+        String rawText = "  This is a very long word:\n  " + misspelling;
+        double ratio = (double) misspelling.length() / ("This is a very long word: " + misspelling).length();
+        respond(rawText, "corrected");
+        job().execute();
+
+        assertEquals(List.of("2", "3"), engines);
+        verify(files).recordEngine2Result("hash", RecognitionStatus.GIBBERISH, rawText, ratio);
+        verify(files).recordEngine3Result("hash", RecognitionStatus.GOOD);
+        verify(files).recognized(eq("hash"), eq("corrected"), any());
     }
 
     @Test
@@ -177,6 +208,8 @@ class OcrJobTest {
         job().execute();
 
         assertEquals(List.of("2", "3"), engines);
+        verify(files).recordEngine2Result("hash", RecognitionStatus.BAD_SCRIPT, "日本語", null);
+        verify(files).recordEngine3Result("hash", RecognitionStatus.EMPTY);
         verify(files).recognized(eq("hash"), eq(""), any());
         verifyNoInteractions(owners);
     }
@@ -186,6 +219,8 @@ class OcrJobTest {
         respond("日本語");
         assertEquals(StopJob.RETRY, assertThrows(StopJobException.class, job()::execute).getType());
         assertEquals(List.of("2", "3"), engines);
+        verify(files).recordEngine2Result("hash", RecognitionStatus.BAD_SCRIPT, "日本語", null);
+        verify(files, never()).recordEngine3Result(any(), any());
         verify(files, never()).recognized(any(), any(), any());
 
         String text = "  שלום  עולם\r\n日本語\n";
@@ -193,6 +228,8 @@ class OcrJobTest {
         job().execute();
 
         assertEquals(List.of("2", "3", "3"), engines);
+        verify(files).recordEngine2Result("hash", RecognitionStatus.BAD_SCRIPT, "日本語", null);
+        verify(files).recordEngine3Result("hash", RecognitionStatus.GOOD);
         verify(files).recognized(eq("hash"), eq(text), any());
     }
 

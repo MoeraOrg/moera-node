@@ -61,13 +61,18 @@ node's context, and retains original owner/draft references. Pending requested c
 and S3 claiming of the source. Process deadlines bound stalled conversion; codec profiles and retry constants belong
 in [video](../../src/main/java/org/moera/node/media/video).
 
-[OcrJob](../../src/main/java/org/moera/node/operations/OcrJob.java) submits bytes or a direct URL to OCR.Space outside
-its write transaction. It checkpoints the Engine 2 outcome so retries can skip that call. Empty or accepted text
-completes recognition. Only rejected non-empty text triggers Engine 3, whose output is stored unchanged.
+[OcrJob](../../src/main/java/org/moera/node/operations/OcrJob.java) calls OCR.Space outside write transactions.
+It saves the raw Engine 2 text, status and any spelling error ratio on the shared file, then checkpoints the result
+so retries can skip Engine 2. Only rejected non-empty text triggers Engine 3.
 
-OCR results belong to shared content. `OcrOperations` invalidates caches and recomputes affected headings/descriptions,
-emitting derived-text changes without altering signed bodies. Client `RemoteMedia` input cannot set OCR text. Local
-content takes precedence over remote text, including deduplication to an already recognized file.
+The job commits the Engine 3 status in its own transaction when that engine runs. A separate transaction saves the
+final text and marks recognition complete, preserving Engine 3 output unchanged. If interrupted between these writes,
+the job can repeat Engine 3 on restart. [V338](../../src/main/resources/db/migration/V338__media_file_recognition.sql)
+backfills historical results from the final text, which may already be normalized.
+
+Only final text feeds the API and derived content. `OcrOperations` invalidates caches and recomputes affected
+headings/descriptions, emitting derived-text changes without altering signed bodies. Client `RemoteMedia` input cannot
+set OCR text. Local content takes precedence over remote text, including deduplication to an already recognized file.
 
 Non-empty OCR results notify lease holders. `MediaProcessor` validates the local-node/sender/media/lease tuple and
 schedules `MediaTextUpdatedJob`, which rechecks the relationship before changing remote metadata and derived text.

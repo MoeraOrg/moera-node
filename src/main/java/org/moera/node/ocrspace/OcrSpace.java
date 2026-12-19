@@ -23,6 +23,7 @@ import org.languagetool.rules.Rule;
 import org.languagetool.rules.RuleMatch;
 import org.moera.node.config.Config;
 import org.moera.node.data.MediaFile;
+import org.moera.node.data.RecognitionStatus;
 import org.moera.node.media.DirectServeOperations;
 import org.moera.node.media.MediaFileNotAvailableException;
 import org.moera.node.media.MediaOperations;
@@ -32,6 +33,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Service;
 import org.springframework.util.ObjectUtils;
+import org.springframework.util.StringUtils;
 import tools.jackson.databind.ObjectMapper;
 
 @Service
@@ -47,6 +49,9 @@ public class OcrSpace {
             this.version = version;
         }
 
+    }
+
+    public record FilterResult(RecognitionStatus status, String text, Double errorRatio) {
     }
 
     public static final long MAX_FILE_SIZE = 1024 * 1024;
@@ -157,19 +162,23 @@ public class OcrSpace {
         }
     }
 
-    public String filterGibberish(String text) {
+    public FilterResult filterGibberish(String text) {
+        if (!StringUtils.hasText(text)) {
+            return new FilterResult(RecognitionStatus.EMPTY, null, null);
+        }
+
         text = text.trim().replaceAll("\\s+", " ");
         log.debug("Recognized text: {}", text);
 
         if (!isGoodScript(text)) {
             log.debug("Bad script, skipping");
-            return null;
+            return new FilterResult(RecognitionStatus.BAD_SCRIPT, null, null);
         }
 
         Language language = detector.detectLanguageOf(text);
         if (!Arrays.asList(SUPPORTED_LANGUAGES).contains(language)) {
             log.debug("Unknown language, skipping");
-            return null;
+            return new FilterResult(RecognitionStatus.UNRECOGNIZED_LANGUAGE, null, null);
         }
 
         List<RuleMatch> matches;
@@ -187,7 +196,9 @@ public class OcrSpace {
         double ratio = (double) count / text.length();
         log.debug("Error ratio = {}, the text is {}", ratio, ratio >= 0.2 ? "gibberish" : "normal");
 
-        return ratio < 0.2 ? text : null;
+        return ratio < 0.2
+            ? new FilterResult(RecognitionStatus.GOOD, text, ratio)
+            : new FilterResult(RecognitionStatus.GIBBERISH, null, ratio);
     }
 
     private boolean isGoodScript(String text) {

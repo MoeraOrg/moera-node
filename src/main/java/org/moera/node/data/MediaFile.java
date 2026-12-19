@@ -7,6 +7,7 @@ import java.util.Set;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.ManyToOne;
@@ -75,6 +76,16 @@ public class MediaFile {
     private Timestamp recognizeAt;
 
     private Timestamp recognizedAt;
+
+    @Enumerated
+    private RecognitionStatus recognitionE2Status;
+
+    private String recognitionE2Text;
+
+    private Double recognitionE2ErrorRatio;
+
+    @Enumerated
+    private RecognitionStatus recognitionE3Status;
 
     @NotNull
     @Column(insertable = false, updatable = false)
@@ -273,6 +284,38 @@ public class MediaFile {
 
     public void setRecognizedAt(Timestamp recognizedAt) {
         this.recognizedAt = recognizedAt;
+    }
+
+    public RecognitionStatus getRecognitionE2Status() {
+        return recognitionE2Status;
+    }
+
+    public void setRecognitionE2Status(RecognitionStatus recognitionE2Status) {
+        this.recognitionE2Status = recognitionE2Status;
+    }
+
+    public String getRecognitionE2Text() {
+        return recognitionE2Text;
+    }
+
+    public void setRecognitionE2Text(String recognitionE2Text) {
+        this.recognitionE2Text = recognitionE2Text;
+    }
+
+    public Double getRecognitionE2ErrorRatio() {
+        return recognitionE2ErrorRatio;
+    }
+
+    public void setRecognitionE2ErrorRatio(Double recognitionE2ErrorRatio) {
+        this.recognitionE2ErrorRatio = recognitionE2ErrorRatio;
+    }
+
+    public RecognitionStatus getRecognitionE3Status() {
+        return recognitionE3Status;
+    }
+
+    public void setRecognitionE3Status(RecognitionStatus recognitionE3Status) {
+        this.recognitionE3Status = recognitionE3Status;
     }
 
     public int getUsageCount() {

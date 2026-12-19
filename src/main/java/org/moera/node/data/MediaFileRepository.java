@@ -110,6 +110,19 @@ public interface MediaFileRepository extends JpaRepository<MediaFile, String> {
     @Modifying
     void assignRecognizeAt(String id, Timestamp recognizeAt);
 
+    @Query("""
+        update MediaFile mf
+        set mf.recognitionE2Status = ?2, mf.recognitionE2Text = ?3, mf.recognitionE2ErrorRatio = ?4,
+            mf.recognitionE3Status = null
+        where mf.id = ?1
+        """)
+    @Modifying
+    void recordEngine2Result(String id, RecognitionStatus status, String text, Double errorRatio);
+
+    @Query("update MediaFile mf set mf.recognitionE3Status = ?2 where mf.id = ?1")
+    @Modifying
+    void recordEngine3Result(String id, RecognitionStatus status);
+
     @Query("update MediaFile mf set mf.recognizedText = ?2, mf.recognizedAt = ?3 where mf.id = ?1")
     @Modifying
     void recognized(String id, String recognizedText, Timestamp recognizedAt);

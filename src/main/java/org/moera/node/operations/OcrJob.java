@@ -9,6 +9,7 @@ import org.moera.lib.util.LogUtil;
 import org.moera.node.data.MediaFile;
 import org.moera.node.data.MediaFileOwnerRepository;
 import org.moera.node.data.MediaFileRepository;
+import org.moera.node.data.RecognitionStatus;
 import org.moera.node.liberin.model.MediaRecognizedTextUpdatedLiberin;
 import org.moera.node.media.MediaFileNotAvailableException;
 import org.moera.node.ocrspace.OcrSpace;
@@ -19,7 +20,6 @@ import org.moera.node.util.Util;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.util.ObjectUtils;
-import org.springframework.util.StringUtils;
 import tools.jackson.databind.ObjectMapper;
 
 public class OcrJob extends Job<OcrJob.Parameters, OcrJob.State> {
@@ -110,10 +110,16 @@ public class OcrJob extends Job<OcrJob.Parameters, OcrJob.State> {
         }
 
         try {
-            String text = recognize(mediaFile);
-            tx.executeWrite(() -> mediaFileRepository.recognized(parameters.mediaFileId, text, Util.now()));
-            if (!ObjectUtils.isEmpty(text)) {
-                tx.executeWrite(() -> updateText(mediaFile, text));
+            if (!state.engine2Completed) {
+                recognizeWithEngine2(mediaFile);
+                checkpoint();
+            }
+            if (state.useEngine3) {
+                recognizeWithEngine3(mediaFile);
+            }
+            tx.executeWrite(() -> mediaFileRepository.recognized(parameters.mediaFileId, state.text, Util.now()));
+            if (!ObjectUtils.isEmpty(state.text)) {
+                tx.executeWrite(() -> updateText(mediaFile, state.text));
             }
         } catch (MediaFileNotAvailableException e) {
             log.warn("Media file {} has no local copy", LogUtil.format(parameters.mediaFileId));
@@ -124,17 +130,24 @@ public class OcrJob extends Job<OcrJob.Parameters, OcrJob.State> {
         }
     }
 
-    private String recognize(MediaFile mediaFile) throws MediaFileNotAvailableException {
-        if (!state.engine2Completed) {
-            String text = ocrSpace.recognize(mediaFile, OcrSpace.Engine.V2);
-            if (StringUtils.hasText(text)) {
-                state.text = ocrSpace.filterGibberish(text);
-                state.useEngine3 = state.text == null;
-            }
-            state.engine2Completed = true;
-            checkpoint();
-        }
-        return state.useEngine3 ? ocrSpace.recognize(mediaFile, OcrSpace.Engine.V3) : state.text;
+    private void recognizeWithEngine2(MediaFile mediaFile) throws MediaFileNotAvailableException {
+        String rawText = ocrSpace.recognize(mediaFile, OcrSpace.Engine.V2);
+        var result = ocrSpace.filterGibberish(rawText);
+        tx.executeWrite(() -> mediaFileRepository.recordEngine2Result(
+            parameters.mediaFileId,
+            result.status(),
+            rawText,
+            result.errorRatio()
+        ));
+        state.text = result.text();
+        state.useEngine3 = result.status() != RecognitionStatus.EMPTY && result.status() != RecognitionStatus.GOOD;
+        state.engine2Completed = true;
+    }
+
+    private void recognizeWithEngine3(MediaFile mediaFile) throws MediaFileNotAvailableException {
+        state.text = ocrSpace.recognize(mediaFile, OcrSpace.Engine.V3);
+        var status = ObjectUtils.isEmpty(state.text) ? RecognitionStatus.EMPTY : RecognitionStatus.GOOD;
+        tx.executeWrite(() -> mediaFileRepository.recordEngine3Result(parameters.mediaFileId, status));
     }
 
     private void updateText(MediaFile mediaFile, String text) {
