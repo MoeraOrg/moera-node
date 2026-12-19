@@ -18,7 +18,10 @@ import tools.jackson.databind.ObjectMapper;
 
 public class PopulateFeedsJob extends Job<PopulateFeedsJob.Parameters, Object> {
 
-    public record Parameters(Collection<String> languages, boolean includeUnknown) {
+    public record Parameters(
+        Collection<String> languages,
+        boolean includeUnknown
+    ) {
     }
 
     private static final Logger log = LoggerFactory.getLogger(PopulateFeedsJob.class);

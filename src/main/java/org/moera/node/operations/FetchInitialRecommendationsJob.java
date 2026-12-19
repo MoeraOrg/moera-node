@@ -21,7 +21,9 @@ import tools.jackson.databind.ObjectMapper;
 public class FetchInitialRecommendationsJob
         extends Job<FetchInitialRecommendationsJob.Parameters, FetchInitialRecommendationsJob.State> {
 
-    public record Parameters(String language) {
+    public record Parameters(
+        String language
+    ) {
     }
 
     public static class State {
