@@ -61,10 +61,13 @@ node's context, and retains original owner/draft references. Pending requested c
 and S3 claiming of the source. Process deadlines bound stalled conversion; codec profiles and retry constants belong
 in [video](../../src/main/java/org/moera/node/media/video).
 
-`OcrJob` submits bytes or a direct URL to OCR.Space outside its write transaction. Results belong to shared content;
-`OcrOperations` invalidates caches and recomputes affected headings/descriptions, emitting derived-text changes without
-altering signed bodies. Client `RemoteMedia` input cannot set OCR text. Local content takes precedence over remote text,
-including deduplication to an already recognized file.
+[OcrJob](../../src/main/java/org/moera/node/operations/OcrJob.java) submits bytes or a direct URL to OCR.Space outside
+its write transaction. It checkpoints the Engine 2 outcome so retries can skip that call. Empty or accepted text
+completes recognition. Only rejected non-empty text triggers Engine 3, whose output is stored unchanged.
+
+OCR results belong to shared content. `OcrOperations` invalidates caches and recomputes affected headings/descriptions,
+emitting derived-text changes without altering signed bodies. Client `RemoteMedia` input cannot set OCR text. Local
+content takes precedence over remote text, including deduplication to an already recognized file.
 
 Non-empty OCR results notify lease holders. `MediaProcessor` validates the local-node/sender/media/lease tuple and
 schedules `MediaTextUpdatedJob`, which rechecks the relationship before changing remote metadata and derived text.

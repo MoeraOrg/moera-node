@@ -19,13 +19,49 @@ import org.moera.node.util.Util;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.util.ObjectUtils;
+import org.springframework.util.StringUtils;
 import tools.jackson.databind.ObjectMapper;
 
-public class OcrJob extends Job<OcrJob.Parameters, Object> {
+public class OcrJob extends Job<OcrJob.Parameters, OcrJob.State> {
 
     public record Parameters(
         String mediaFileId
     ) {
+    }
+
+    public static class State {
+
+        private boolean engine2Completed;
+        private boolean useEngine3;
+        private String text;
+
+        public State() {
+        }
+
+        public boolean isEngine2Completed() {
+            return engine2Completed;
+        }
+
+        public void setEngine2Completed(boolean engine2Completed) {
+            this.engine2Completed = engine2Completed;
+        }
+
+        public boolean isUseEngine3() {
+            return useEngine3;
+        }
+
+        public void setUseEngine3(boolean useEngine3) {
+            this.useEngine3 = useEngine3;
+        }
+
+        public String getText() {
+            return text;
+        }
+
+        public void setText(String text) {
+            this.text = text;
+        }
+
     }
 
     private static final Logger log = LoggerFactory.getLogger(OcrJob.class);
@@ -43,6 +79,7 @@ public class OcrJob extends Job<OcrJob.Parameters, Object> {
     private OcrSpace ocrSpace;
 
     public OcrJob() {
+        state = new State();
         exponentialRetry("PT1H", "P7D");
     }
 
@@ -53,7 +90,7 @@ public class OcrJob extends Job<OcrJob.Parameters, Object> {
 
     @Override
     protected void setState(String state, ObjectMapper objectMapper) {
-        this.state = null;
+        this.state = objectMapper.readValue(state, State.class);
     }
 
     @Override
@@ -73,7 +110,7 @@ public class OcrJob extends Job<OcrJob.Parameters, Object> {
         }
 
         try {
-            String text = ocrSpace.recognize(mediaFile);
+            String text = recognize(mediaFile);
             tx.executeWrite(() -> mediaFileRepository.recognized(parameters.mediaFileId, text, Util.now()));
             if (!ObjectUtils.isEmpty(text)) {
                 tx.executeWrite(() -> updateText(mediaFile, text));
@@ -85,6 +122,19 @@ public class OcrJob extends Job<OcrJob.Parameters, Object> {
             log.error("Error during OCR of media file {}: {}", LogUtil.format(parameters.mediaFileId), e.getMessage());
             retry();
         }
+    }
+
+    private String recognize(MediaFile mediaFile) throws MediaFileNotAvailableException {
+        if (!state.engine2Completed) {
+            String text = ocrSpace.recognize(mediaFile, OcrSpace.Engine.V2);
+            if (StringUtils.hasText(text)) {
+                state.text = ocrSpace.filterGibberish(text);
+                state.useEngine3 = state.text == null;
+            }
+            state.engine2Completed = true;
+            checkpoint();
+        }
+        return state.useEngine3 ? ocrSpace.recognize(mediaFile, OcrSpace.Engine.V3) : state.text;
     }
 
     private void updateText(MediaFile mediaFile, String text) {

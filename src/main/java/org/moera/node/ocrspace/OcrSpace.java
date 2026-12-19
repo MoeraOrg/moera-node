@@ -1,7 +1,6 @@
 package org.moera.node.ocrspace;
 
 import java.io.IOException;
-import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -37,6 +36,18 @@ import tools.jackson.databind.ObjectMapper;
 
 @Service
 public class OcrSpace {
+
+    public enum Engine {
+
+        V2("2"), V3("3");
+
+        private final String version;
+
+        Engine(String version) {
+            this.version = version;
+        }
+
+    }
 
     public static final long MAX_FILE_SIZE = 1024 * 1024;
 
@@ -81,7 +92,7 @@ public class OcrSpace {
         return langTool;
     }
 
-    public String recognize(MediaFile mediaFile) throws MediaFileNotAvailableException {
+    public String recognize(MediaFile mediaFile, Engine engine) throws MediaFileNotAvailableException {
         if (
             !Objects.equals(config.getMedia().getOcrService(), "ocrspace")
             || ObjectUtils.isEmpty(config.getMedia().getOcrServiceKey())
@@ -90,37 +101,24 @@ public class OcrSpace {
             return null;
         }
 
-        String directUrl = directServeOperations.directUrl(mediaFile);
-        if (!ObjectUtils.isEmpty(directUrl)) {
-            return recognize(requestBody(directUrl));
-        }
-
-        try (var content = mediaOperations.openContent(mediaFile)) {
-            return recognize(requestBody(mediaFile, content.path()));
-        } catch (IOException e) {
-            throw new MediaFileNotAvailableException(mediaFile.getId(), e);
-        }
-    }
-
-    private MultipartBody.Builder requestBody() {
-        return new MultipartBody.Builder()
+        var body = new MultipartBody.Builder()
             .setType(MultipartBody.FORM)
             .addFormDataPart("apikey", config.getMedia().getOcrServiceKey())
             .addFormDataPart("language", "auto")
-            .addFormDataPart("OCREngine", "2");
-    }
+            .addFormDataPart("OCREngine", engine.version);
 
-    private MultipartBody requestBody(String directUrl) {
-        return requestBody()
-            .addFormDataPart("url", directUrl)
-            .build();
-    }
+        String directUrl = directServeOperations.directUrl(mediaFile);
+        if (!ObjectUtils.isEmpty(directUrl)) {
+            return recognize(body.addFormDataPart("url", directUrl).build());
+        }
 
-    private MultipartBody requestBody(MediaFile mediaFile, Path filePath) {
-        RequestBody fileBody = RequestBody.create(filePath.toFile(), MediaType.parse(mediaFile.getMimeType()));
-        return requestBody()
-            .addFormDataPart("file", MimeUtil.fileName(mediaFile.getId(), mediaFile.getMimeType()), fileBody)
-            .build();
+        try (var content = mediaOperations.openContent(mediaFile)) {
+            RequestBody fileBody = RequestBody.create(content.path().toFile(), MediaType.parse(mediaFile.getMimeType()));
+            body.addFormDataPart("file", MimeUtil.fileName(mediaFile.getId(), mediaFile.getMimeType()), fileBody);
+            return recognize(body.build());
+        } catch (IOException e) {
+            throw new MediaFileNotAvailableException(mediaFile.getId(), e);
+        }
     }
 
     private String recognize(MultipartBody multipartBody) {
@@ -145,11 +143,7 @@ public class OcrSpace {
                         }
                         ParsedResult parsedResult = result.getParsedResults().getFirst();
                         if (parsedResult.getFileParseExitCode() == 1) {
-                            String text = parsedResult.getParsedText();
-                            if (ObjectUtils.isEmpty(text)) {
-                                return null;
-                            }
-                            return filterGibberish(text);
+                            return parsedResult.getParsedText();
                         }
                     }
                     throw new OcrSpaceRecognitionException(result);
@@ -163,7 +157,7 @@ public class OcrSpace {
         }
     }
 
-    private String filterGibberish(String text) throws IOException {
+    public String filterGibberish(String text) {
         text = text.trim().replaceAll("\\s+", " ");
         log.debug("Recognized text: {}", text);
 
@@ -178,7 +172,12 @@ public class OcrSpace {
             return null;
         }
 
-        List<RuleMatch> matches = languageTools.get(language).check(text);
+        List<RuleMatch> matches;
+        try {
+            matches = languageTools.get(language).check(text);
+        } catch (IOException e) {
+            throw new OcrSpaceInvalidResponseException(e);
+        }
         int count = 0;
         if (!matches.isEmpty()) {
             for (RuleMatch match : matches) {
