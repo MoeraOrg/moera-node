@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict 5DpGCMff7mKdiNR0AQ0ZMohcv2nJtPlqF3cQbGgSfHXoGtcLwnP3aYIv7MOXyeJ
+\restrict 36BcnC6B2ofVdlIOlclNKtgzd1osEmxdga4rXbmbaHgZPghX5Qn07byavNtjSsB
 
--- Dumped from database version 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)
--- Dumped by pg_dump version 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)
+-- Dumped from database version 16.16 (Ubuntu 16.16-0ubuntu0.24.04.1)
+-- Dumped by pg_dump version 16.16 (Ubuntu 16.16-0ubuntu0.24.04.1)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -768,37 +768,34 @@ ALTER FUNCTION public.update_subscriber_remote_node() OWNER TO moera;
 CREATE FUNCTION public.update_subscription_reference(s_node_id uuid, s_type integer, old_node_name character varying, old_feed_name character varying, old_entry_id character varying, new_node_name character varying, new_feed_name character varying, new_entry_id character varying) RETURNS void
     LANGUAGE plpgsql
     AS $$
-    BEGIN
-        IF s_node_id IS NULL
-           OR s_type IS NULL
-           OR (
-               old_node_name = new_node_name
-               AND (old_feed_name IS NULL AND new_feed_name IS NULL OR old_feed_name = new_feed_name)
-               AND (old_entry_id IS NULL AND new_entry_id IS NULL OR old_entry_id = new_entry_id)
-           ) THEN
-            RETURN;
-        END IF;
-        IF old_node_name IS NOT NULL THEN
-            UPDATE subscriptions
-            SET usage_count = usage_count - 1
-            WHERE node_id = s_node_id AND subscription_type = s_type AND remote_node_name = old_node_name
-                  AND (remote_feed_name IS NULL OR remote_feed_name = old_feed_name)
-                  AND (remote_entry_id IS NULL OR remote_entry_id = old_entry_id) AND usage_count > 0;
-        END IF;
-        IF new_node_name IS NOT NULL THEN
-            INSERT INTO subscriptions AS s(id, node_id, subscription_type, remote_node_name, remote_feed_name,
-                                           remote_entry_id, created_at, status, usage_count)
-            VALUES (uuid_generate_v4(), s_node_id, s_type, new_node_name, new_feed_name, new_entry_id, now(), 1, 1)
-            ON CONFLICT (node_id, subscription_type, remote_node_name, coalesce(remote_feed_name, ''),
-                         coalesce(remote_entry_id, ''))
-            WHERE usage_count > 0
-            DO UPDATE
-            SET usage_count = s.usage_count + 1
-            WHERE s.node_id = s_node_id AND s.subscription_type = s_type AND s.remote_node_name = old_node_name
-                  AND (s.remote_feed_name IS NULL OR s.remote_feed_name = old_feed_name)
-                  AND (s.remote_entry_id IS NULL OR s.remote_entry_id = old_entry_id) AND s.usage_count > 0;
-        END IF;
-    END;
+BEGIN
+    IF s_type = 0 THEN
+        old_entry_id := NULL;
+        new_entry_id := NULL;
+    END IF;
+    IF s_node_id IS NULL OR s_type IS NULL OR (
+        old_node_name IS NOT DISTINCT FROM new_node_name
+        AND coalesce(old_feed_name, '') = coalesce(new_feed_name, '')
+        AND coalesce(old_entry_id, '') = coalesce(new_entry_id, '')
+    ) THEN
+        RETURN;
+    END IF;
+    IF old_node_name IS NOT NULL THEN
+        UPDATE subscriptions
+        SET usage_count = usage_count - 1
+        WHERE node_id = s_node_id AND subscription_type = s_type AND remote_node_name = old_node_name
+          AND coalesce(remote_feed_name, '') = coalesce(old_feed_name, '')
+          AND coalesce(remote_entry_id, '') = coalesce(old_entry_id, '') AND usage_count > 0;
+    END IF;
+    IF new_node_name IS NOT NULL THEN
+        INSERT INTO subscriptions AS s(id, node_id, subscription_type, remote_node_name, remote_feed_name,
+                                       remote_entry_id, created_at, status, usage_count)
+        VALUES (uuid_generate_v4(), s_node_id, s_type, new_node_name, new_feed_name, new_entry_id, now(), 1, 1)
+        ON CONFLICT (node_id, subscription_type, remote_node_name, coalesce(remote_feed_name, ''),
+                     coalesce(remote_entry_id, '')) WHERE usage_count > 0
+        DO UPDATE SET usage_count = s.usage_count + 1;
+    END IF;
+END;
 $$;
 
 
@@ -1367,10 +1364,9 @@ CREATE TABLE public.entry_visits (
     id uuid NOT NULL,
     node_id uuid NOT NULL,
     entry_id uuid NOT NULL,
-    client_id character varying(24),
-    client_name character varying(135),
     visited_at timestamp without time zone NOT NULL,
-    deadline timestamp without time zone NOT NULL
+    deadline timestamp without time zone NOT NULL,
+    visitor_hash bytea
 );
 
 
@@ -1483,7 +1479,7 @@ CREATE TABLE public.initial_recommendations (
     node_name character varying(135) NOT NULL,
     posting_id character varying(40) NOT NULL,
     created_at timestamp without time zone NOT NULL,
-    deadline timestamp without time zone NOT NULL
+    language character varying(2)
 );
 
 
@@ -1498,7 +1494,8 @@ CREATE TABLE public.linked_entries (
     entry_revision_id uuid NOT NULL,
     receiver_node_name character varying(135) NOT NULL,
     receiver_entry_id character varying(40) NOT NULL,
-    linked_entry_id uuid
+    linked_entry_id uuid,
+    sharing_moment bigint
 );
 
 
@@ -3205,6 +3202,13 @@ CREATE INDEX entries_index_now_edited_at_idx ON public.entries USING btree (edit
 
 
 --
+-- Name: entries_live_postings_node_id_id_idx; Type: INDEX; Schema: public; Owner: moera
+--
+
+CREATE INDEX entries_live_postings_node_id_id_idx ON public.entries USING btree (node_id, id) WHERE ((entry_type = 0) AND (deleted_at IS NULL) AND (parent_media_entry_id IS NULL));
+
+
+--
 -- Name: entries_node_id_deleted_at_idx; Type: INDEX; Schema: public; Owner: moera
 --
 
@@ -3324,10 +3328,10 @@ CREATE INDEX entry_attachments_entry_revision_id_ordinal_idx ON public.entry_att
 
 
 --
--- Name: entry_attachments_media_file_lease_id_idx; Type: INDEX; Schema: public; Owner: moera
+-- Name: entry_attachments_lease_id_idx; Type: INDEX; Schema: public; Owner: moera
 --
 
-CREATE INDEX entry_attachments_media_file_lease_id_idx ON public.media_leases USING btree (id);
+CREATE INDEX entry_attachments_lease_id_idx ON public.entry_attachments USING btree (media_file_lease_id);
 
 
 --
@@ -3429,24 +3433,17 @@ CREATE INDEX entry_visits_deadline_idx ON public.entry_visits USING btree (deadl
 
 
 --
--- Name: entry_visits_entry_id_client_id_deadline_idx; Type: INDEX; Schema: public; Owner: moera
---
-
-CREATE INDEX entry_visits_entry_id_client_id_deadline_idx ON public.entry_visits USING btree (entry_id, client_id, deadline);
-
-
---
--- Name: entry_visits_entry_id_client_name_deadline_idx; Type: INDEX; Schema: public; Owner: moera
---
-
-CREATE INDEX entry_visits_entry_id_client_name_deadline_idx ON public.entry_visits USING btree (entry_id, client_name, deadline);
-
-
---
 -- Name: entry_visits_entry_id_deadline_idx; Type: INDEX; Schema: public; Owner: moera
 --
 
 CREATE INDEX entry_visits_entry_id_deadline_idx ON public.entry_visits USING btree (entry_id, deadline);
+
+
+--
+-- Name: entry_visits_entry_id_visitor_hash_deadline_idx; Type: INDEX; Schema: public; Owner: moera
+--
+
+CREATE INDEX entry_visits_entry_id_visitor_hash_deadline_idx ON public.entry_visits USING btree (entry_id, visitor_hash, deadline);
 
 
 --
@@ -3541,10 +3538,10 @@ CREATE INDEX initial_recommendations_created_at_idx ON public.initial_recommenda
 
 
 --
--- Name: initial_recommendations_deadline_idx; Type: INDEX; Schema: public; Owner: moera
+-- Name: initial_recommendations_language_created_at_idx; Type: INDEX; Schema: public; Owner: moera
 --
 
-CREATE INDEX initial_recommendations_deadline_idx ON public.initial_recommendations USING btree (deadline);
+CREATE INDEX initial_recommendations_language_created_at_idx ON public.initial_recommendations USING btree (language, created_at DESC, id DESC);
 
 
 --
@@ -3566,6 +3563,13 @@ CREATE INDEX linked_entries_linked_entry_id_idx ON public.linked_entries USING b
 --
 
 CREATE UNIQUE INDEX linked_entries_revision_receiver_idx ON public.linked_entries USING btree (entry_revision_id, receiver_node_name, receiver_entry_id);
+
+
+--
+-- Name: linked_entries_sharing_moment_idx; Type: INDEX; Schema: public; Owner: moera
+--
+
+CREATE UNIQUE INDEX linked_entries_sharing_moment_idx ON public.linked_entries USING btree (linked_entry_id, sharing_moment DESC) WHERE (sharing_moment IS NOT NULL);
 
 
 --
@@ -3678,6 +3682,13 @@ CREATE INDEX media_files_recognize_idx ON public.media_files USING btree (recogn
 --
 
 CREATE INDEX media_leases_draft_only_deadline_idx ON public.media_leases USING btree (deadline) WHERE ((draft_only = true) AND (deadline IS NOT NULL));
+
+
+--
+-- Name: media_leases_entry_id_idx; Type: INDEX; Schema: public; Owner: moera
+--
+
+CREATE INDEX media_leases_entry_id_idx ON public.media_leases USING btree (entry_id);
 
 
 --
@@ -3856,6 +3867,13 @@ CREATE INDEX picks_remote_media_file_id_idx ON public.picks USING btree (remote_
 
 
 --
+-- Name: public_pages_entry_id_idx; Type: INDEX; Schema: public; Owner: moera
+--
+
+CREATE INDEX public_pages_entry_id_idx ON public.public_pages USING btree (entry_id);
+
+
+--
 -- Name: public_pages_node_id_entry_id_after_moment_idx; Type: INDEX; Schema: public; Owner: moera
 --
 
@@ -3972,6 +3990,13 @@ CREATE INDEX reactions_owner_avatar_media_file_id_idx ON public.reactions USING 
 --
 
 CREATE INDEX reminders_node_id_idx ON public.reminders USING btree (node_id);
+
+
+--
+-- Name: reminders_story_id_idx; Type: INDEX; Schema: public; Owner: moera
+--
+
+CREATE INDEX reminders_story_id_idx ON public.reminders USING btree (story_id);
 
 
 --
@@ -4322,6 +4347,13 @@ CREATE UNIQUE INDEX user_list_items_name_idx ON public.user_list_items USING btr
 --
 
 CREATE INDEX user_subscriptions_contact_id_idx ON public.user_subscriptions USING btree (contact_id);
+
+
+--
+-- Name: user_subscriptions_feed_identity_idx; Type: INDEX; Schema: public; Owner: moera
+--
+
+CREATE UNIQUE INDEX user_subscriptions_feed_identity_idx ON public.user_subscriptions USING btree (node_id, COALESCE(feed_name, ''::character varying), remote_node_name, COALESCE(remote_feed_name, ''::character varying)) WHERE (subscription_type = 0);
 
 
 --
@@ -5185,5 +5217,5 @@ ALTER TABLE ONLY public.user_subscriptions
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 5DpGCMff7mKdiNR0AQ0ZMohcv2nJtPlqF3cQbGgSfHXoGtcLwnP3aYIv7MOXyeJ
+\unrestrict 36BcnC6B2ofVdlIOlclNKtgzd1osEmxdga4rXbmbaHgZPghX5Qn07byavNtjSsB
 
