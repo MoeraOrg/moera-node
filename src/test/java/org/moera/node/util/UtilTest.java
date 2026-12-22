@@ -14,6 +14,16 @@ public class UtilTest {
     }
 
     @Test
+    void clearTagsLimitsOnlyTheOutputIncludingWordSeparators() {
+        String html = "one<script>hidden words</script>two<br>three";
+        Assertions.assertEquals("", Util.clearTags(html, 0));
+        Assertions.assertEquals("one", Util.clearTags(html, 3));
+        Assertions.assertEquals("one tw", Util.clearTags(html, 6));
+        Assertions.assertEquals("one two three", Util.clearTags(html, 20));
+        Assertions.assertEquals("first", Util.clearTags("first second", 5));
+    }
+
+    @Test
     void startWithSlashAddsMissingSlash() {
         Assertions.assertEquals("/path", Util.startWithSlash("path"));
         Assertions.assertEquals("/path", Util.startWithSlash("/path"));

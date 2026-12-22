@@ -8,7 +8,6 @@ import org.moera.node.data.EntryRevision;
 import org.moera.node.data.Posting;
 import org.moera.node.global.ApiController;
 import org.moera.node.liberin.Liberin;
-import org.moera.node.liberin.model.PostingUpdatedLiberin;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -51,7 +50,7 @@ public class PostingRevisionController extends PostingRevisionControllerBase {
 
     @Override
     protected Liberin getRestorationLiberin(Posting posting, EntryRevision latest) {
-        return new PostingUpdatedLiberin(posting, latest, posting.getViewE());
+        return postingOperations.buildUpdatedLiberin(posting, latest, posting.getViewE());
     }
 
 }

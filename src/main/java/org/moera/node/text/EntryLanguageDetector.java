@@ -17,6 +17,8 @@ import org.springframework.util.StringUtils;
 @Component
 public class EntryLanguageDetector {
 
+    private static final int SAMPLE_LENGTH = 8192;
+
     private static final Language[] SUPPORTED_LANGUAGES = {
         Language.ENGLISH,
         Language.HEBREW,
@@ -52,9 +54,16 @@ public class EntryLanguageDetector {
         }
 
         String subject = Objects.toString(body.getSubject(), "");
-        String text = Entities.unescape(Util.clearTags(Objects.toString(body.getText(), "")));
+        String sample;
+        if (subject.length() >= SAMPLE_LENGTH) {
+            sample = subject.substring(0, SAMPLE_LENGTH);
+        } else {
+            String html = Objects.toString(body.getText(), "");
+            String text = Util.clearTags(html, SAMPLE_LENGTH - subject.length() - 1);
+            sample = subject + " " + Entities.unescape(text);
+        }
 
-        Language language = detector.detectLanguageOf(subject + " " + text);
+        Language language = detector.detectLanguageOf(sample);
         return language != Language.UNKNOWN ? language.getIsoCode639_1().toString() : null;
     }
 

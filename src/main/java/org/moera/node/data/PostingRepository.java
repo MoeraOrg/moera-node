@@ -53,10 +53,10 @@ public interface PostingRepository extends JpaRepository<Posting, UUID> {
     @Query("select p from Posting p where p.nodeId = ?1 and p.id in (?2) and p.deletedAt is null")
     List<Posting> findByNodeIdAndIds(UUID nodeId, Collection<UUID> ids);
 
+    // Fetch the eager current revision separately so its bodies are not repeated for every collection row.
     @Query("""
         select p
         from Posting p
-        left join fetch p.currentRevision cr
         left join fetch p.reactionTotals
         left join fetch p.sources
         left join fetch p.ownerAvatarMediaFile

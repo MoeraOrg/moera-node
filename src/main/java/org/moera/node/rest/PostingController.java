@@ -260,7 +260,7 @@ public class PostingController {
                 requestContext.nodeId(), posting.getId(), Util.now()
             );
         }
-        requestContext.send(new PostingUpdatedLiberin(posting, latest, latestView));
+        requestContext.send(postingOperations.buildUpdatedLiberin(posting, latest, latestView));
 
         PostingInfo info = PostingInfoUtil.build(
             posting,

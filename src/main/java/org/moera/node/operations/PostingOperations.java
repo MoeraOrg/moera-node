@@ -291,6 +291,15 @@ public class PostingOperations {
         return new EntryUpdateResult<>(posting, mediaPostingIds);
     }
 
+    public PostingUpdatedLiberin buildUpdatedLiberin(Posting posting, EntryRevision latest, Principal latestView) {
+        // When signing an unsigned edit, compare notifications with the last signed text without loading history.
+        EntryRevision current = posting.getCurrentRevision();
+        if (latest != null && latest.getSignature() == null && current.getSignature() != null) {
+            latest = entryRevisionRepository.findPreviousSigned(posting.getId(), current.getId()).orElse(null);
+        }
+        return new PostingUpdatedLiberin(posting, latest, latestView);
+    }
+
     private void signIfOwned(Posting posting) {
         EntryRevision current = posting.getCurrentRevision();
 

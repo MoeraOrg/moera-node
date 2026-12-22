@@ -38,6 +38,27 @@ class EntryLanguageDetectorTest {
         assertEquals("he", entryLanguageDetector.detect(body));
     }
 
+    @Test
+    void samplesReadableTextAfterLongMarkupWithoutIncludingTheEntirePost() {
+        var body = new Body();
+        body.setText(
+            "<img alt=\"" + "An image of trees. ".repeat(1000) + "\">"
+                + "<p>Солнце скрылось за лесом, и мы пошли домой по тропинке вдоль реки.</p>".repeat(200)
+                + "<p>The weather was lovely and we spent the afternoon walking through the park.</p>".repeat(1000)
+        );
+
+        assertEquals("ru", entryLanguageDetector.detectEncoded(body.getEncoded()));
+    }
+
+    @Test
+    void includesTheSubjectInTheSampleLimit() {
+        var body = new Body();
+        body.setSubject("Солнце скрылось за лесом, и мы пошли домой по тропинке вдоль реки. ".repeat(200));
+        body.setText("The weather was lovely and we spent the afternoon walking through the park. ".repeat(1000));
+
+        assertEquals("ru", entryLanguageDetector.detect(body));
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {
         "<img src=\"https://example.org/image.jpg\"> 42 &nbsp; 🌻",

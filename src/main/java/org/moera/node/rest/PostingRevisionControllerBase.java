@@ -51,10 +51,10 @@ public abstract class PostingRevisionControllerBase {
     protected EntryRevisionRepository entryRevisionRepository;
 
     @Inject
-    private DirectServeOperations directServeOperations;
+    protected PostingOperations postingOperations;
 
     @Inject
-    private PostingOperations postingOperations;
+    private DirectServeOperations directServeOperations;
 
     @Inject
     private EntryOperations entryOperations;

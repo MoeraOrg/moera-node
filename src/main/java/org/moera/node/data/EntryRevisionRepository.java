@@ -33,6 +33,15 @@ public interface EntryRevisionRepository extends JpaRepository<EntryRevision, UU
     @Query("""
         select r
         from EntryRevision r
+        where r.entry.id = ?1 and r.id <> ?2 and r.signature is not null
+        order by coalesce(r.deletedAt, r.createdAt) desc
+        limit 1
+        """)
+    Optional<EntryRevision> findPreviousSigned(UUID entryId, UUID currentRevisionId);
+
+    @Query("""
+        select r
+        from EntryRevision r
         where r.entry.nodeId = ?1 and r.entry.id = ?2 and r.entry.deletedAt is null and r.receiverRevisionId = ?3
         """)
     Optional<EntryRevision> findByEntryIdAndReceiverId(UUID nodeId, UUID entryId, String receiverId);

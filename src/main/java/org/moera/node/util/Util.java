@@ -106,6 +106,25 @@ public class Util {
         return html != null && html.indexOf('<') >= 0 ? HTML_TAGS.matcher(html).replaceAll(" ") : html;
     }
 
+    /** Limits the output, so a long tag or hidden block cannot be cut open and mistaken for text. */
+    public static String clearTags(String html, int maxLength) {
+        if (html == null || html.length() <= maxLength) {
+            return clearTags(html);
+        }
+        var text = new StringBuilder(maxLength);
+        var tags = HTML_TAGS.matcher(html);
+        int start = 0;
+        while (text.length() < maxLength && tags.find()) {
+            if (tags.start() - start >= maxLength - text.length()) {
+                break;
+            }
+            text.append(html, start, tags.start()).append(' ');
+            start = tags.end();
+        }
+        int length = Math.min(html.length() - start, maxLength - text.length());
+        return text.append(html, start, start + length).toString();
+    }
+
     public static Instant latest(Instant instant1, Instant instant2) {
         return instant1.isBefore(instant2) ? instant2 : instant1;
     }

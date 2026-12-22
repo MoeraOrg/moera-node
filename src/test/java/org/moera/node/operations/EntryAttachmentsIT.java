@@ -1,5 +1,6 @@
 package org.moera.node.operations;
 
+import java.security.Security;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -7,8 +8,10 @@ import java.util.UUID;
 import java.util.function.Consumer;
 import jakarta.persistence.EntityManager;
 
+import org.bouncycastle.jce.provider.BouncyCastleProvider;
 import org.hibernate.Hibernate;
 import org.hibernate.SessionFactory;
+import org.hibernate.resource.jdbc.spi.StatementInspector;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -37,6 +40,7 @@ import org.moera.node.data.MediaFileOwner;
 import org.moera.node.data.MediaFilePreview;
 import org.moera.node.data.Posting;
 import org.moera.node.data.PostingRepository;
+import org.moera.node.data.ReactionTotal;
 import org.moera.node.data.RemoteMediaFile;
 import org.moera.node.data.RemoteMediaFileRepository;
 import org.moera.node.data.Story;
@@ -44,6 +48,7 @@ import org.moera.node.data.StoryRepository;
 import org.moera.node.domain.Domains;
 import org.moera.node.global.RequestContext;
 import org.moera.node.global.UniversalContext;
+import org.moera.node.liberin.model.PostingUpdatedLiberin;
 import org.moera.node.media.DirectServeOperations.DirectServePath;
 import org.moera.node.media.DirectServeOperations;
 import org.moera.node.media.LocalRemoteMedia;
@@ -59,6 +64,7 @@ import org.moera.node.util.PostgresTestSupport;
 import org.moera.node.util.Transaction;
 import org.moera.node.util.Util;
 import org.moera.node.util.WithTestDatabase;
+import org.mockito.ArgumentCaptor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.repository.support.JpaRepositoryFactory;
@@ -88,6 +94,8 @@ import static org.mockito.Mockito.when;
 @WithTestDatabase
 class EntryAttachmentsIT {
 
+    private static final List<String> SQL = new ArrayList<>();
+
     private static LocalContainerEntityManagerFactoryBean factoryBean;
 
     private EntityManager entityManager;
@@ -109,6 +117,7 @@ class EntryAttachmentsIT {
 
     @BeforeAll
     static void openDatabase() {
+        Security.addProvider(new BouncyCastleProvider());
         var source = PostgresTestSupport.migratedDataSource();
         factoryBean = new LocalContainerEntityManagerFactoryBean();
         factoryBean.setDataSource(source);
@@ -116,6 +125,10 @@ class EntryAttachmentsIT {
         factoryBean.setJpaVendorAdapter(new HibernateJpaVendorAdapter());
         factoryBean.setJpaPropertyMap(Map.of(
             "hibernate.physical_naming_strategy", "org.hibernate.boot.model.naming.PhysicalNamingStrategySnakeCaseImpl",
+            "hibernate.session_factory.statement_inspector", (StatementInspector) sql -> {
+                SQL.add(sql);
+                return sql;
+            },
             "hibernate.generate_statistics", true,
             "hibernate.query.fail_on_pagination_over_collection_fetch", true
         ));
@@ -131,6 +144,7 @@ class EntryAttachmentsIT {
 
     @BeforeEach
     void setUp() {
+        SQL.clear();
         var factory = factoryBean.getObject();
         entityManager = SharedEntityManagerCreator.createSharedEntityManager(factory);
         var transactionManager = new JpaTransactionManager(factory);
@@ -642,6 +656,39 @@ class EntryAttachmentsIT {
         });
     }
 
+    @Test
+    void loadingPostingWithReactionsReadsTheCurrentBodySeparately() {
+        transaction.executeWithoutResult(status -> {
+            var posting = entityManager.find(Posting.class, parentId);
+            posting.getCurrentRevision().setBody("current");
+            for (int i = 1; i <= 2; i++) {
+                var total = new ReactionTotal();
+                total.setId(UUID.randomUUID());
+                total.setEntry(posting);
+                total.setEmoji(i);
+                total.setTotal(1);
+                entityManager.persist(total);
+            }
+        });
+
+        SQL.clear();
+        var posting = transaction.execute(status -> postingRepository.findFullByNodeIdAndId(nodeId, parentId)
+            .orElseThrow());
+
+        assertEquals("current", posting.getCurrentRevision().getBody());
+        assertEquals(2, posting.getReactionTotals().size());
+        assertTrue(SQL.stream().noneMatch(sql -> sql.contains("entry_revisions") && sql.contains("reaction_totals")));
+    }
+
+    @Test
+    void signingARevisionDoesNotRewriteTheBody() {
+        transaction.executeWithoutResult(status -> revision().setSignature(new byte[]{1}));
+
+        var updates = SQL.stream().filter(sql -> sql.startsWith("update entry_revisions ")).toList();
+        assertEquals(1, updates.size());
+        assertFalse(updates.getFirst().contains("body"));
+    }
+
     @ParameterizedTest
     @CsvSource({"true, false", "false, false", "true, true", "false, true"})
     void editingPreservesHistoryLoadStateAndReplacesOnlyUnsignedRevisions(boolean signed, boolean loaded) {
@@ -685,6 +732,46 @@ class EntryAttachmentsIT {
             assertEquals(posting.getTotalRevisions(), posting.getRevisions().size());
             assertEquals(signed, posting.getRevisions().stream().anyMatch(r -> revisionId.equals(r.getId())));
         });
+    }
+
+    @Test
+    void signingAfterAnUnsignedEditFindsThePreviousSignedRevisionWithoutLoadingHistory() {
+        UUID signedId = UUID.randomUUID();
+        transaction.executeWithoutResult(status -> {
+            var posting = entityManager.find(Posting.class, parentId);
+            posting.setOwnerName("local_0");
+            posting.setTotalRevisions(2);
+            var signed = new EntryRevision();
+            signed.setId(signedId);
+            signed.setEntry(posting);
+            signed.setBody("{}");
+            signed.setBodyPreview("{}");
+            signed.setSignature(new byte[]{1});
+            signed.setDeletedAt(Util.farPast());
+            entityManager.persist(signed);
+        });
+
+        var context = mock(RequestContext.class);
+        var options = mock(Options.class);
+        when(context.nodeId()).thenReturn(nodeId);
+        when(context.isPrincipal(any(), any())).thenReturn(true);
+        when(context.getOptions()).thenReturn(options);
+        when(options.getPrivateKey("profile.signing-key")).thenReturn(CryptoUtil.generateKey().getPrivateKey());
+        var operations = postingOperations();
+        var universalContext = (UniversalContext) ReflectionTestUtils.getField(operations, "universalContext");
+        when(universalContext.nodeName()).thenReturn("local_0");
+        when(universalContext.getOptions()).thenReturn(options);
+        var controller = new PostingRevisionController();
+        ReflectionTestUtils.setField(controller, "requestContext", context);
+        ReflectionTestUtils.setField(controller, "postingRepository", postingRepository);
+        ReflectionTestUtils.setField(controller, "entryRevisionRepository", entryRevisionRepository);
+        ReflectionTestUtils.setField(controller, "postingOperations", operations);
+        transaction.executeWithoutResult(status -> controller.restore(parentId, signedId));
+
+        var event = ArgumentCaptor.forClass(PostingUpdatedLiberin.class);
+        verify(context).send(event.capture());
+        assertEquals(signedId, event.getValue().getLatestRevision().getId());
+        assertFalse(Hibernate.isInitialized(event.getValue().getPosting().getRevisions()));
     }
 
     @Test
