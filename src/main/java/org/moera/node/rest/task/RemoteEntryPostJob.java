@@ -147,7 +147,8 @@ public abstract class RemoteEntryPostJob<P, S> extends Job<P, S> {
                 new RemotePostingPostJob.Parameters(
                     targetNodeName,
                     postingId,
-                    captionTextBuilder.apply(caption)
+                    captionTextBuilder.apply(caption),
+                    null
                 ),
                 universalContext.nodeId()
             );

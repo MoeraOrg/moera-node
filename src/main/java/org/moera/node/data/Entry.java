@@ -91,6 +91,9 @@ public class Entry {
     @Size(max = 40)
     private String clientId;
 
+    @Size(max = 128)
+    private String idempotencyKey;
+
     @NotNull
     private Timestamp createdAt = Util.now();
 
@@ -515,6 +518,14 @@ public class Entry {
 
     public void setDeletedAt(Timestamp deletedAt) {
         this.deletedAt = deletedAt;
+    }
+
+    public String getIdempotencyKey() {
+        return idempotencyKey;
+    }
+
+    public void setIdempotencyKey(String idempotencyKey) {
+        this.idempotencyKey = idempotencyKey;
     }
 
     public String getClientId() {

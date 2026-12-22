@@ -62,7 +62,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
-import org.springframework.util.ObjectUtils;
 
 @Component
 public class PostingOperations {
@@ -115,11 +114,11 @@ public class PostingOperations {
     @Inject
     private Transaction tx;
 
-    private Posting newPosting(String ownerName) {
+    private Posting buildNewPosting(String ownerName) {
         Posting posting = new Posting();
         posting.setId(UUID.randomUUID());
         posting.setNodeId(universalContext.nodeId());
-        if (ObjectUtils.isEmpty(ownerName)) {
+        if (ownerName == null) {
             posting.setOwnerName(universalContext.nodeName());
             posting.setOwnerFullName(universalContext.fullName());
             posting.setOwnerSourceUri(universalContext.sourceUri());
@@ -131,18 +130,18 @@ public class PostingOperations {
         } else {
             posting.setOwnerName(ownerName);
         }
-        return postingRepository.save(posting);
-    }
-
-    public Posting newPosting(PostingText postingText) {
-        Posting posting = newPosting("");
-        PostingTextUtil.toEntry(postingText, posting);
-
         return posting;
     }
 
+    public Posting newPosting(PostingText postingText, String idempotencyKey) {
+        Posting posting = buildNewPosting(null);
+        PostingTextUtil.toEntry(postingText, posting);
+        posting.setIdempotencyKey(idempotencyKey);
+        return postingRepository.save(posting);
+    }
+
     public Posting newPosting(LocalRemoteMedia media, Entry parentMediaEntry) {
-        Posting posting = newPosting(parentMediaEntry.getOwnerName());
+        Posting posting = postingRepository.save(buildNewPosting(parentMediaEntry.getOwnerName()));
         posting.setParentMediaEntry(parentMediaEntry);
         if (media.mediaFileOwner() != null) {
             media.mediaFileOwner().addPosting(posting);

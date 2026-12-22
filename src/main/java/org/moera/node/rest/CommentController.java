@@ -41,6 +41,7 @@ import org.moera.lib.node.types.principal.Principal;
 import org.moera.lib.node.types.validate.ValidationUtil;
 import org.moera.lib.util.LogUtil;
 import org.moera.node.api.naming.NamingCache;
+import org.moera.node.api.node.IdempotencyKey;
 import org.moera.node.auth.AuthenticationException;
 import org.moera.node.auth.IncorrectSignatureException;
 import org.moera.node.auth.UserBlockedException;
@@ -96,6 +97,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.util.ObjectUtils;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -104,6 +107,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 
@@ -184,7 +188,11 @@ public class CommentController {
 
     @PostMapping
     @Transactional
-    public ResponseEntity<CommentCreated> post(@PathVariable String postingId, @RequestBody CommentText commentText) {
+    public ResponseEntity<CommentCreated> post(
+        @PathVariable String postingId,
+        @RequestBody CommentText commentText,
+        @RequestHeader HttpHeaders headers
+    ) {
         log.info(
             "POST /postings/{postingId}/comments (postingId = {}, bodySrc = {}, bodySrcFormat = {})",
             LogUtil.format(postingId),
@@ -192,6 +200,7 @@ public class CommentController {
             LogUtil.format(SourceFormat.toValue(commentText.getBodySrcFormat()))
         );
 
+        String idempotencyKey = IdempotencyKey.parse(headers);
         commentText.validate();
 
         UUID postingUuid = Util.uuid(postingId).orElseThrow(() -> new ObjectNotFoundFailure("posting.not-found"));
@@ -227,6 +236,12 @@ public class CommentController {
         if (blockedUserOperations.isBlocked(BlockedOperation.COMMENT, postingUuid)) {
             throw new UserBlockedException();
         }
+        if (idempotencyKey != null) {
+            var existing = entryOperations.lockAndFindCreation(commentText.getOwnerName(), postingUuid, idempotencyKey);
+            if (existing.isPresent()) {
+                return replayComment(posting, existing.get());
+            }
+        }
         mediaOperations.validateAvatar(commentText.getOwnerAvatar());
         List<LocalRemoteMedia> media = mediaOperations.validateAttachments(
             commentText.getMedia(),
@@ -234,7 +249,7 @@ public class CommentController {
             requestContext.isAdmin(Scope.VIEW_CONTENT)
         );
 
-        Comment comment = commentOperations.newComment(posting, commentText, repliedTo);
+        Comment comment = commentOperations.newComment(posting, commentText, repliedTo, idempotencyKey);
         commentOperations.premoderate(posting, comment);
         var updatedComment = commentOperations.createOrUpdateComment(
             posting,
@@ -259,13 +274,55 @@ public class CommentController {
         requestContext.send(new CommentAddedLiberin(posting, comment));
         requestContext.visitPosting(posting.getId());
 
-        var blockedOperations = blockedUserOperations.findBlockedOperations(postingUuid);
+        return commentResponse(
+            posting,
+            comment,
+            MediaAttachmentsProvider.relations(directServeOperations, updatedComment.mediaPostingIds()),
+            HttpStatus.CREATED
+        );
+    }
+
+    private ResponseEntity<CommentCreated> replayComment(Posting posting, UUID commentId) {
+        // The parent was loaded before the lock and may still have the previous count and permissions.
+        entityManager.refresh(posting);
+        if (
+            posting.getDeletedAt() != null
+            || !requestContext.isPrincipal(posting.getViewE(), Scope.VIEW_CONTENT)
+            || !requestContext.isPrincipal(posting.getViewCommentsE(), Scope.VIEW_CONTENT)
+        ) {
+            throw new ObjectNotFoundFailure("posting.not-found");
+        }
+
+        Comment comment = commentRepository.findFullByNodeIdAndId(requestContext.nodeId(), commentId)
+            .orElseThrow(() -> new ObjectNotFoundFailure("comment.not-found"));
+
+        boolean ownAnonymous = Rules.ANONYMOUS_NODE_NAME.equals(comment.getOwnerName())
+            && comment.getViewCompound().isPrivate()
+            && requestContext.getClientName(Scope.VIEW_CONTENT) == null
+            && comment.getClientId() != null && comment.getClientId().equals(requestContext.getSessionId());
+        if (!ownAnonymous && !requestContext.isPrincipal(comment.getViewE(), Scope.VIEW_CONTENT)) {
+            throw new ObjectNotFoundFailure("comment.not-found");
+        }
+
+        return commentResponse(
+            posting,
+            comment,
+            MediaAttachmentsProvider.database(entryAttachmentRepository, directServeOperations),
+            HttpStatus.OK
+        );
+    }
+
+    private ResponseEntity<CommentCreated> commentResponse(
+        Posting posting, Comment comment, MediaAttachmentsProvider attachments, HttpStatus status
+    ) {
+        var blockedOperations = blockedUserOperations.findBlockedOperations(posting.getId());
         return ResponseEntity
-            .created(URI.create("/postings/" + posting.getId() + "/comments" + comment.getId()))
+            .status(status)
+            .location(URI.create("/postings/" + posting.getId() + "/comments/" + comment.getId()))
             .body(CommentCreatedUtil.build(
                 comment,
                 posting.getTotalChildren(),
-                MediaAttachmentsProvider.relations(directServeOperations, updatedComment.mediaPostingIds()),
+                attachments,
                 requestContext,
                 blockedOperations,
                 requestContext.getOptions(),

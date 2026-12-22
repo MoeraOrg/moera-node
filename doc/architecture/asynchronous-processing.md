@@ -68,6 +68,10 @@ Each job chooses its transaction scopes, checkpoint state, retry classification,
 retry persists state and next execution time. Unexpected exceptions normally fail an attempt permanently unless the
 concrete job overrides that behavior. Executor rejection postpones execution.
 
+For [remote entry creation](federation.md#remote-entry-creation), `Jobs.isRunningLocked` serializes submissions
+with the same local node, job type, destination and key. The lookup and `runAfterCommit` share the caller transaction.
+Queued, executing and delayed jobs all retain the pending row. Once it is removed, another submission can start.
+
 Persisted job class names and JSON parameters/state are a compatibility boundary: renaming a class or changing payload
 shape must account for already queued work. External effects can repeat after a crash before checkpoint/removal;
 receivers and final writes need deduplication, existence checks, or fencing. There is no system-wide exactly-once

@@ -11,7 +11,6 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.PriorityBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
-import java.util.function.BiPredicate;
 import java.util.function.Predicate;
 import jakarta.inject.Inject;
 
@@ -212,12 +211,24 @@ public class Jobs {
     }
 
     public <P, T extends Job<P, ?>> boolean isRunning(Class<T> klass, Predicate<P> filter) {
-        return isRunning(klass, (nodeId, parameters) -> filter.test(parameters));
+        return isRunning(klass, null, filter);
     }
 
-    public <P, T extends Job<P, ?>> boolean isRunning(Class<T> klass, BiPredicate<UUID, P> filter) {
-        return tx.executeRead(() -> pendingJobRepository.findByType(klass.getCanonicalName()).stream()
-                .anyMatch(pendingJob -> matchesParameters(klass, pendingJob, filter)));
+    public <P, T extends Job<P, ?>> boolean isRunning(Class<T> klass, UUID nodeId, Predicate<P> filter) {
+        return tx.executeRead(() -> hasMatchingJob(klass, nodeId, filter));
+    }
+
+    // Call in the same transaction as runAfterCommit so concurrent submissions see the committed job.
+    public <P, T extends Job<P, ?>> boolean isRunningLocked(
+        Class<T> klass, UUID nodeId, String identity, Predicate<P> filter
+    ) {
+        pendingJobRepository.lockSubmission(nodeId + ":" + klass.getCanonicalName() + ":" + identity);
+        return hasMatchingJob(klass, nodeId, filter);
+    }
+
+    private <P, T extends Job<P, ?>> boolean hasMatchingJob(Class<T> klass, UUID nodeId, Predicate<P> filter) {
+        return pendingJobRepository.findParametersByNodeIdAndType(nodeId, klass.getCanonicalName()).stream()
+            .anyMatch(parameters -> matchesParameters(klass, parameters, filter));
     }
 
     public long countParallel(Class<?> klass) {
@@ -301,7 +312,7 @@ public class Jobs {
     }
 
     private <P, T extends Job<P, ?>> boolean matchesParameters(
-        Class<T> klass, PendingJob pendingJob, BiPredicate<UUID, P> filter
+        Class<T> klass, String parameters, Predicate<P> filter
     ) {
         T job = createJob(klass);
         if (job == null) {
@@ -309,8 +320,8 @@ public class Jobs {
         }
 
         try {
-            job.setParameters(pendingJob.getParameters(), objectMapper);
-            return filter.test(pendingJob.getNodeId(), job.getParameters());
+            job.setParameters(parameters, objectMapper);
+            return filter.test(job.getParameters());
         } catch (JacksonException e) {
             log.error("Cannot load a job", e);
             return false;

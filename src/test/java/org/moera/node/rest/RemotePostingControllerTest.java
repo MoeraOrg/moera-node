@@ -32,6 +32,7 @@ import org.moera.node.option.Options;
 import org.moera.node.picker.PickerPool;
 import org.moera.node.task.Jobs;
 import org.moera.node.util.Transaction;
+import org.springframework.http.HttpHeaders;
 
 import static org.moera.node.util.MediaTransactionTestSupport.transaction;
 import static org.mockito.ArgumentMatchers.any;
@@ -222,7 +223,7 @@ class RemotePostingControllerTest {
             if (updating) {
                 remotePostingController.put("remote", "posting", text);
             } else {
-                remotePostingController.post("remote", text);
+                remotePostingController.post("remote", text, HttpHeaders.EMPTY);
             }
         });
 

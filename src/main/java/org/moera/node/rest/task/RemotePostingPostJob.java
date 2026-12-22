@@ -39,7 +39,8 @@ public class RemotePostingPostJob
     public record Parameters(
         String targetNodeName,
         String postingId,
-        PostingSourceText sourceText
+        PostingSourceText sourceText,
+        String idempotencyKey
     ) {
     }
 
@@ -256,7 +257,9 @@ public class RemotePostingPostJob
 
         if (state.postingInfo == null) {
             if (parameters.postingId == null) {
-                state.postingInfo = nodeApi.at(parameters.targetNodeName).createPosting(state.postingText);
+                state.postingInfo = nodeApi
+                    .at(parameters.targetNodeName)
+                    .createPosting(state.postingText, parameters.idempotencyKey);
                 send(new RemotePostingAddedLiberin(
                     state.target,
                     state.postingInfo,

@@ -16,6 +16,18 @@ public interface EntryRepository extends JpaRepository<Entry, UUID> {
     @Query("select e from Entry e where e.nodeId = ?1 and e.id = ?2 and e.deletedAt is null")
     Optional<Entry> findByNodeIdAndId(UUID nodeId, UUID id);
 
+    @Query(value = "select pg_advisory_xact_lock(hashtextextended('entry-create:' || ?1, 0))", nativeQuery = true)
+    void lockCreation(String identity);
+
+    @Query("""
+        select e.id from Entry e
+        where e.nodeId = ?1 and e.ownerName = ?2 and e.entryType = ?3 and e.parent.id is not distinct from ?4
+            and e.idempotencyKey = ?5
+        """)
+    Optional<UUID> findIdByIdempotencyKey(
+        UUID nodeId, String ownerName, EntryType type, UUID parentId, String idempotencyKey
+    );
+
     @Query("select count(*) from Entry e where e.nodeId = ?1 and e.deletedAt is null and e.ownerName <> ?2")
     int countNotOwnedBy(UUID nodeId, String ownerName);
 

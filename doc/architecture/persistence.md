@@ -28,6 +28,17 @@ cutoff at the start of each run and physically deletes expired postings in batch
 releasing locks acquired by cascading deletes. If a batch fails, earlier batches stay committed and the next run
 retries the remaining postings.
 
+### Creation keys
+
+A keyed creation belongs to the hosted node, author and target collection. For a comment the collection belongs
+to one posting. [EntryOperations](../../src/main/java/org/moera/node/operations/EntryOperations.java) locks this
+identity in the controller transaction before lookup. Under READ COMMITTED a waiter then sees the committed result
+or can create after rollback. Only creation runs publication, counter and notification work.
+
+The [unique index](../../src/main/resources/db/migration/V339__entry_idempotency.sql) retains the key across edits
+and soft deletion. A deleted match stays unavailable until restoration. Physical removal releases the key.
+See [concurrency tests](../../src/test/java/org/moera/node/rest/EntryIdempotencyIT.java).
+
 ### Revision timestamp discrepancy
 
 `AGENTS.md` equates non-null revision `deleted_at` with the current revision. Mutation code instead stamps superseded

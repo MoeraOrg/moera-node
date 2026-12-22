@@ -12,6 +12,17 @@ Separate verification workflows validate downloaded objects using versioned fing
 at the object's timestamp. Incoming packets use the sender's current naming record. Signed-field changes must preserve
 fingerprint-version compatibility.
 
+## Remote entry creation
+
+[Posting](../../src/main/java/org/moera/node/rest/task/RemotePostingPostJob.java) and
+[comment](../../src/main/java/org/moera/node/rest/task/RemoteCommentPostJob.java) jobs keep the caller's optional
+creation key in persisted parameters. Each outbound create carries the original key, including after response loss
+or restart. The header is independent of the content signature. Older queued jobs continue without a key.
+
+[Pending job checks](asynchronous-processing.md#jobs-and-retry-ownership) cover concurrent submissions at the sender.
+After job removal, preventing duplicate entries depends on the destination supporting and retaining
+[creation keys](persistence.md#creation-keys). Sender notifications and caption updates can run again.
+
 ## Notifications
 
 Receptors submit typed notifications to

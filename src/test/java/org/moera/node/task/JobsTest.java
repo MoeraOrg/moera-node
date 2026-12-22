@@ -1,6 +1,7 @@
 package org.moera.node.task;
 
 import java.lang.reflect.Proxy;
+import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -74,6 +75,23 @@ public class JobsTest {
     @AfterEach
     void clearTransactionSynchronization() {
         TransactionSynchronizationManager.clear();
+    }
+
+    @Test
+    void keyedSubmissionFindsDelayedJobInCallerTransaction() {
+        var saved = new AtomicReference<PendingJob>();
+        List<Runnable> executed = new ArrayList<>();
+        Jobs jobs = jobs(saved, executed, null);
+        UUID nodeId = UUID.randomUUID();
+        var parameters = new Parameters("submitted");
+        beginTransaction();
+        jobs.runAfterCommit(TestJob.class, parameters, nodeId);
+        saved.get().setWaitUntil(new Timestamp(System.currentTimeMillis() + 7200000));
+        Assertions.assertTrue(jobs.isRunningLocked(TestJob.class, nodeId, "submitted", parameters::equals));
+        Assertions.assertFalse(jobs.isRunningLocked(TestJob.class, nodeId, "other", new Parameters("other")::equals));
+        Assertions.assertTrue(executed.isEmpty());
+        completeTransaction(true);
+        Assertions.assertEquals(1, executed.size());
     }
 
     @Test
@@ -201,6 +219,12 @@ public class JobsTest {
             PendingJobRepository.class.getClassLoader(),
             new Class<?>[] {PendingJobRepository.class},
             (proxy, method, args) -> {
+                if (method.getName().equals("findParametersByNodeIdAndType")) {
+                    PendingJob job = saved.get();
+                    Assertions.assertEquals(job.getNodeId(), args[0]);
+                    Assertions.assertEquals(job.getJobType(), args[1]);
+                    return List.of(job.getParameters());
+                }
                 if (method.getName().equals("save")) {
                     if (persistenceFailure != null) {
                         throw persistenceFailure;

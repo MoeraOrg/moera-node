@@ -46,7 +46,8 @@ public class RemoteCommentPostJob
         String targetNodeName,
         String postingId,
         String commentId,
-        CommentSourceText sourceText
+        CommentSourceText sourceText,
+        String idempotencyKey
     ) {
     }
 
@@ -335,7 +336,7 @@ public class RemoteCommentPostJob
             if (parameters.commentId == null) {
                 CommentCreated created = nodeApi
                     .at(parameters.targetNodeName)
-                    .createComment(parameters.postingId, state.commentText);
+                    .createComment(parameters.postingId, state.commentText, parameters.idempotencyKey);
                 state.commentInfo = created.getComment();
                 send(new RemoteCommentAddedLiberin(
                     parameters.targetNodeName,

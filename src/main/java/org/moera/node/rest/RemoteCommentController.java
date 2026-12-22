@@ -12,6 +12,7 @@ import org.moera.lib.node.types.Scope;
 import org.moera.lib.node.types.SourceFormat;
 import org.moera.lib.node.types.SubscriptionReason;
 import org.moera.lib.util.LogUtil;
+import org.moera.node.api.node.IdempotencyKey;
 import org.moera.node.auth.Admin;
 import org.moera.node.data.OwnComment;
 import org.moera.node.data.OwnCommentRepository;
@@ -35,11 +36,13 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.task.TaskExecutor;
+import org.springframework.http.HttpHeaders;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 
 @ApiController
@@ -84,7 +87,8 @@ public class RemoteCommentController {
     public Result post(
         @PathVariable String nodeName,
         @PathVariable String postingId,
-        @RequestBody CommentSourceText commentText
+        @RequestBody CommentSourceText commentText,
+        @RequestHeader HttpHeaders headers
     ) {
         log.info(
             "POST /nodes/{nodeName}/postings/{postingId}/comments"
@@ -95,8 +99,9 @@ public class RemoteCommentController {
             LogUtil.format(SourceFormat.toValue(commentText.getBodySrcFormat()))
         );
 
+        String idempotencyKey = IdempotencyKey.parse(headers);
         commentText.validate();
-        update(nodeName, postingId, null, commentText);
+        update(nodeName, postingId, null, commentText, idempotencyKey);
 
         return Result.OK;
     }
@@ -122,16 +127,34 @@ public class RemoteCommentController {
         );
 
         commentText.validate();
-        update(nodeName, postingId, commentId, commentText);
+        update(nodeName, postingId, commentId, commentText, null);
 
         return Result.OK;
     }
 
-    private void update(String nodeName, String postingId, String commentId, CommentSourceText commentText) {
+    private void update(
+        String nodeName,
+        String postingId,
+        String commentId,
+        CommentSourceText commentText,
+        String idempotencyKey
+    ) {
+        if (idempotencyKey != null && jobs.isRunningLocked(
+            RemoteCommentPostJob.class,
+            requestContext.nodeId(),
+            nodeName + ":" + postingId + ":" + idempotencyKey,
+            p -> p.commentId() == null
+                && nodeName.equals(p.targetNodeName())
+                && postingId.equals(p.postingId())
+                && idempotencyKey.equals(p.idempotencyKey())
+        )) {
+            return;
+        }
+
         mediaOperations.validateAvatar(commentText.getOwnerAvatar());
         jobs.runAfterCommit(
             RemoteCommentPostJob.class,
-            new RemoteCommentPostJob.Parameters(nodeName, postingId, commentId, commentText),
+            new RemoteCommentPostJob.Parameters(nodeName, postingId, commentId, commentText, idempotencyKey),
             requestContext.nodeId()
         );
         if (!nodeName.equals(requestContext.nodeName())) {

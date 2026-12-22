@@ -8,6 +8,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import jakarta.inject.Inject;
@@ -15,6 +16,7 @@ import jakarta.inject.Inject;
 import org.moera.lib.node.types.MediaAttachment;
 import org.moera.node.media.DirectServeOperations;
 import org.moera.node.data.EntryAttachmentRepository;
+import org.moera.node.data.EntryRepository;
 import org.moera.node.data.EntryRevision;
 import org.moera.node.data.EntryRevisionRepository;
 import org.moera.node.data.EntryType;
@@ -53,6 +55,9 @@ public class EntryOperations implements MediaAttachmentsProvider {
     private Domains domains;
 
     @Inject
+    private EntryRepository entryRepository;
+
+    @Inject
     private EntryRevisionRepository entryRevisionRepository;
 
     @Inject
@@ -69,6 +74,14 @@ public class EntryOperations implements MediaAttachmentsProvider {
 
     @Inject
     private ObjectMapper objectMapper;
+
+    // Keep the lock through creation. A separate query sees the winner after waiting for its commit.
+    public Optional<UUID> lockAndFindCreation(String ownerName, UUID parentId, String idempotencyKey) {
+        UUID nodeId = universalContext.nodeId();
+        EntryType type = parentId == null ? EntryType.POSTING : EntryType.COMMENT;
+        entryRepository.lockCreation(nodeId + ":" + ownerName + ":" + parentId + ":" + idempotencyKey);
+        return entryRepository.findIdByIdempotencyKey(nodeId, ownerName, type, parentId, idempotencyKey);
+    }
 
     @Scheduled(fixedDelayString = "P1D")
     public void purgeOutdatedRevisions() {

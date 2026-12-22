@@ -9,6 +9,13 @@ and validation represent the public contract; handwritten [model helpers](../../
 convert between it and stored entities. Wire changes start in the sibling specifications listed in the architecture
 index. Error mapping belongs to `ExceptionsControllerAdvice` and `messages.properties`.
 
+The optional [Idempotency-Key header](../../../moeraorg.github.io/development/node-api/headers.md) covers posting
+and comment creation, including [remote submission](federation.md#remote-entry-creation). A retry must pass the
+usual authentication, signature freshness and scope checks. The receiver rebuilds a visible result using current
+permissions and the current revision. A private anonymous comment still requires the matching session or independent
+read access. Enable the header in [proxy CORS rules](../../../moeraorg.github.io/administration/installation/nginx.md)
+before deploying clients that send it.
+
 ## Authentication and authorization
 
 [AuthenticationInterceptor](../../src/main/java/org/moera/node/auth/AuthenticationInterceptor.java) establishes

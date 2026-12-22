@@ -101,10 +101,8 @@ public class RemoteMediaController {
 
         boolean pending = jobs.isRunning(
             RemoteMediaDownloadJob.class,
-            (nodeId, p) ->
-                Objects.equals(nodeId, requestContext.nodeId())
-                && Objects.equals(p.nodeName(), nodeName)
-                && Objects.equals(p.id(), id)
+            requestContext.nodeId(),
+            p -> Objects.equals(p.nodeName(), nodeName) && Objects.equals(p.id(), id)
         );
         if (!pending) {
             jobs.run(

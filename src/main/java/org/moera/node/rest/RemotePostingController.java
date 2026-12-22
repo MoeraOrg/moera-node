@@ -17,6 +17,7 @@ import org.moera.lib.node.types.principal.Principal;
 import org.moera.lib.node.types.SourceFormat;
 import org.moera.lib.node.types.validate.ValidationUtil;
 import org.moera.lib.util.LogUtil;
+import org.moera.node.api.node.IdempotencyKey;
 import org.moera.node.auth.Admin;
 import org.moera.node.auth.AuthenticationException;
 import org.moera.node.auth.UserBlockedException;
@@ -46,12 +47,14 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.task.TaskExecutor;
+import org.springframework.http.HttpHeaders;
 import org.springframework.util.ObjectUtils;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 
 @ApiController
@@ -96,7 +99,11 @@ public class RemotePostingController {
     @Admin(Scope.REMOTE_ADD_POST)
     @Entitled
     @Transactional
-    public Result post(@PathVariable String nodeName, @RequestBody PostingSourceText postingText) {
+    public Result post(
+        @PathVariable String nodeName,
+        @RequestBody PostingSourceText postingText,
+        @RequestHeader HttpHeaders headers
+    ) {
         log.info(
             "POST /nodes/{nodeName}/postings (nodeName = {}, bodySrc = {}, bodySrcFormat = {})",
             LogUtil.format(nodeName),
@@ -104,12 +111,13 @@ public class RemotePostingController {
             LogUtil.format(SourceFormat.toValue(postingText.getBodySrcFormat()))
         );
 
+        String idempotencyKey = IdempotencyKey.parse(headers);
         postingText.validate();
         ValidationUtil.assertion(
             postingText.getBodySrc() != null || !ObjectUtils.isEmpty(postingText.getMedia()),
             "posting.body-src.blank"
         );
-        update(nodeName, null, postingText);
+        update(nodeName, null, postingText, idempotencyKey);
 
         return Result.OK;
     }
@@ -131,19 +139,31 @@ public class RemotePostingController {
         );
 
         postingText.validate();
-        update(nodeName, postingId, postingText);
+        update(nodeName, postingId, postingText, null);
 
         return Result.OK;
     }
 
-    private void update(String nodeName, String postingId, PostingSourceText postingText) {
+    private void update(String nodeName, String postingId, PostingSourceText postingText, String idempotencyKey) {
         if (postingText.getPublications() != null) {
             postingText.getPublications().forEach(StoryAttributesUtil::validate);
         }
+
+        if (idempotencyKey != null && jobs.isRunningLocked(
+            RemotePostingPostJob.class,
+            requestContext.nodeId(),
+            nodeName + ":" + idempotencyKey,
+            p -> p.postingId() == null
+                && nodeName.equals(p.targetNodeName())
+                && idempotencyKey.equals(p.idempotencyKey())
+        )) {
+            return;
+        }
+
         mediaOperations.validateAvatar(postingText.getOwnerAvatar());
         jobs.runAfterCommit(
             RemotePostingPostJob.class,
-            new RemotePostingPostJob.Parameters(nodeName, postingId, postingText),
+            new RemotePostingPostJob.Parameters(nodeName, postingId, postingText, idempotencyKey),
             requestContext.nodeId()
         );
     }

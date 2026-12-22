@@ -115,7 +115,7 @@ public class CommentOperations {
 
     private final MomentFinder momentFinder = new MomentFinder();
 
-    public Comment newComment(Posting posting, CommentText commentText, Comment repliedTo) {
+    public Comment newComment(Posting posting, CommentText commentText, Comment repliedTo, String idempotencyKey) {
         Comment comment = new Comment();
         comment.setId(UUID.randomUUID());
         comment.setNodeId(requestContext.nodeId());
@@ -136,6 +136,7 @@ public class CommentOperations {
             comment.setClientId(requestContext.getSessionId());
         }
         comment.setPosting(posting);
+        comment.setIdempotencyKey(idempotencyKey);
         if (repliedTo != null) {
             comment.setRepliedTo(repliedTo);
             comment.setRepliedToRevision(repliedTo.getCurrentRevision());

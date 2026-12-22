@@ -28,6 +28,7 @@ import org.moera.lib.node.types.principal.PrincipalFlag;
 import org.moera.lib.node.types.validate.ValidationUtil;
 import org.moera.lib.util.LogUtil;
 import org.moera.node.api.naming.NamingCache;
+import org.moera.node.api.node.IdempotencyKey;
 import org.moera.node.auth.Admin;
 import org.moera.node.auth.AuthenticationException;
 import org.moera.node.auth.IncorrectSignatureException;
@@ -66,6 +67,8 @@ import org.moera.node.text.TextConverter;
 import org.moera.node.util.Util;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.util.ObjectUtils;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -74,6 +77,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 
@@ -145,13 +149,17 @@ public class PostingController {
     @PostMapping
     @Entitled
     @Transactional
-    public ResponseEntity<PostingInfo> post(@RequestBody PostingText postingText) {
+    public ResponseEntity<PostingInfo> post(
+        @RequestBody PostingText postingText,
+        @RequestHeader HttpHeaders headers
+    ) {
         log.info(
             "POST /postings (bodySrc = {}, bodySrcFormat = {})",
             LogUtil.format(postingText.getBodySrc(), 64),
             LogUtil.format(SourceFormat.toValue(postingText.getBodySrcFormat()))
         );
 
+        String idempotencyKey = IdempotencyKey.parse(headers);
         postingText.validate();
 
         mediaOperations.validateAvatar(postingText.getOwnerAvatar());
@@ -169,13 +177,26 @@ public class PostingController {
         if (blockedUserOperations.isBlocked(BlockedOperation.POSTING)) {
             throw new UserBlockedException();
         }
+        if (idempotencyKey != null) {
+            var existing = entryOperations.lockAndFindCreation(postingText.getOwnerName(), null, idempotencyKey);
+            if (existing.isPresent()) {
+                Posting posting = postingRepository.findFullByNodeIdAndId(requestContext.nodeId(), existing.get())
+                    .orElseThrow(() -> new ObjectNotFoundFailure("posting.not-found"));
+                return postingResponse(
+                    posting,
+                    visiblePostingStories(posting),
+                    MediaAttachmentsProvider.database(entryAttachmentRepository, directServeOperations),
+                    HttpStatus.OK
+                );
+            }
+        }
         List<LocalRemoteMedia> media = mediaOperations.validateAttachments(
             postingText.getMedia(),
             null,
             requestContext.isAdmin(Scope.VIEW_CONTENT)
         );
 
-        Posting posting = postingOperations.newPosting(postingText);
+        Posting posting = postingOperations.newPosting(postingText, idempotencyKey);
         var updatedPosting = postingOperations.createOrUpdatePosting(
             posting,
             null,
@@ -187,20 +208,33 @@ public class PostingController {
         );
         posting = updatedPosting.entry();
         List<Story> stories = storyRepository.findByEntryId(requestContext.nodeId(), posting.getId());
-
         requestContext.send(new PostingAddedLiberin(posting));
-
-        PostingInfo info = PostingInfoUtil.build(
+        return postingResponse(
             posting,
             stories,
             MediaAttachmentsProvider.relations(directServeOperations, updatedPosting.mediaPostingIds()),
+            HttpStatus.CREATED
+        );
+    }
+
+    private ResponseEntity<PostingInfo> postingResponse(
+        Posting posting,
+        List<Story> stories,
+        MediaAttachmentsProvider attachments,
+        HttpStatus status
+    ) {
+        PostingInfo info = PostingInfoUtil.build(
+            posting,
+            stories,
+            attachments,
             requestContext,
             requestContext.getOptions(),
             directServeOperations
         );
         postingInfoOperations.withBlockings(info);
         return ResponseEntity
-            .created(URI.create("/postings/" + posting.getId()))
+            .status(status)
+            .location(URI.create("/postings/" + posting.getId()))
             .body(postingInfoOperations.withLinkedPostings(info));
     }
 
@@ -484,13 +518,7 @@ public class PostingController {
         UUID postingId = Util.uuid(id).orElseThrow(() -> new ObjectNotFoundFailure("posting.not-found"));
         Posting posting = postingRepository.findFullByNodeIdAndId(requestContext.nodeId(), postingId)
             .orElseThrow(() -> new ObjectNotFoundFailure("posting.not-found"));
-        List<Story> stories = storyRepository.findByEntryId(requestContext.nodeId(), postingId);
-        if (
-            !requestContext.isPrincipal(posting.getViewE(), Scope.VIEW_CONTENT)
-            && !feedOperations.isSheriffAllowed(stories, posting.getViewE())
-        ) {
-            throw new ObjectNotFoundFailure("posting.not-found");
-        }
+        List<Story> stories = visiblePostingStories(posting);
 
         return postingInfoOperations.withLinkedPostings(postingInfoOperations.withClientInfo(
             PostingInfoUtil.build(
@@ -503,6 +531,17 @@ public class PostingController {
                 directServeOperations
             )
         ));
+    }
+
+    private List<Story> visiblePostingStories(Posting posting) {
+        List<Story> stories = storyRepository.findByEntryId(requestContext.nodeId(), posting.getId());
+        if (
+            !requestContext.isPrincipal(posting.getViewE(), Scope.VIEW_CONTENT)
+            && !feedOperations.isSheriffAllowed(stories, posting.getViewE())
+        ) {
+            throw new ObjectNotFoundFailure("posting.not-found");
+        }
+        return stories;
     }
 
     @DeleteMapping("/{id}")

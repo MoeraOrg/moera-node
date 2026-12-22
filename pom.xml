@@ -58,7 +58,7 @@
         <lingua.version>1.2.2</lingua.version>
         <metadata-extractor.version>2.22.0</metadata-extractor.version>
         <moeralib-jvm.version>0.19.2</moeralib-jvm.version>
-        <moeralib.version>0.19.5</moeralib.version>
+        <moeralib.version>0.19.6-SNAPSHOT</moeralib.version>
         <okhttp.version>4.12.0</okhttp.version>
         <opennlp.version>1.9.5</opennlp.version>
         <opentelemetry.version>1.68.0</opentelemetry.version>
