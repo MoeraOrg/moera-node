@@ -14,6 +14,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.moera.lib.crypto.CryptoUtil;
 import org.moera.lib.node.types.BodyFormat;
@@ -216,6 +217,43 @@ class EntryAttachmentsIT {
             assertEquals(childId.toString(), media.getFirst().getPostingId());
             assertFalse(Hibernate.isInitialized(entityManager.find(RemoteMediaFile.class, remoteId).getPostings()));
         });
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void linkingAndUnlinkingMediaPreservesPostingsLoadState(boolean loaded) {
+        transaction.executeWithoutResult(status -> {
+            var owner = entityManager.find(MediaFileOwner.class, ownerId);
+            if (loaded) {
+                Hibernate.initialize(owner.getPostings());
+            }
+            var posting = entityManager.find(Posting.class, parentId);
+            owner.addPosting(posting);
+            assertEquals(owner, posting.getParentMedia());
+            assertEquals(loaded, Hibernate.isInitialized(owner.getPostings()));
+            if (loaded) {
+                assertTrue(owner.getPostings().contains(posting));
+            }
+        });
+
+        transaction.executeWithoutResult(status -> {
+            var owner = entityManager.find(MediaFileOwner.class, ownerId);
+            var posting = entityManager.find(Posting.class, parentId);
+            assertEquals(owner, posting.getParentMedia());
+            if (loaded) {
+                Hibernate.initialize(owner.getPostings());
+            }
+            owner.removePosting(posting);
+            assertNull(posting.getParentMedia());
+            assertEquals(loaded, Hibernate.isInitialized(owner.getPostings()));
+            if (loaded) {
+                assertTrue(owner.getPostings().isEmpty());
+            }
+        });
+
+        transaction.executeWithoutResult(status ->
+            assertNull(entityManager.find(Posting.class, parentId).getParentMedia())
+        );
     }
 
     @ParameterizedTest
@@ -555,6 +593,7 @@ class EntryAttachmentsIT {
         child(null, false);
         transaction.executeWithoutResult(status -> {
             var revision = revision();
+            Hibernate.initialize(revision.getAttachments());
             var owner = entityManager.find(MediaFileOwner.class, ownerId);
             Hibernate.initialize(owner.getMediaFile().getPreviews());
             owner.setTitle("Title changed in this transaction");
@@ -600,6 +639,51 @@ class EntryAttachmentsIT {
             assertEquals(0, statistics.getEntityInsertCount());
             assertEquals(0, statistics.getEntityStatistics(Posting.class.getName()).getLoadCount());
             assertLocalPostingsNotLoaded();
+        });
+    }
+
+    @ParameterizedTest
+    @CsvSource({"true, false", "false, false", "true, true", "false, true"})
+    void editingPreservesHistoryLoadStateAndReplacesOnlyUnsignedRevisions(boolean signed, boolean loaded) {
+        var operations = postingOperations();
+        transaction.executeWithoutResult(status -> {
+            var posting = entityManager.find(Posting.class, parentId);
+            posting.setTotalRevisions(1);
+            if (signed) {
+                posting.getCurrentRevision().setSignature(new byte[]{1});
+            }
+        });
+
+        var currentId = transaction.execute(status -> {
+            var posting = postingRepository.findFullByNodeIdAndId(nodeId, parentId).orElseThrow();
+            if (loaded) {
+                Hibernate.initialize(posting.getRevisions());
+            }
+            var result = operations.createOrUpdatePosting(
+                posting,
+                posting.getCurrentRevision(),
+                List.of(),
+                null,
+                null,
+                revision -> revision.setBody("new"),
+                null
+            );
+            assertEquals(loaded, Hibernate.isInitialized(result.entry().getRevisions()));
+            if (loaded) {
+                assertTrue(posting.getRevisions().contains(result.entry().getCurrentRevision()));
+                assertEquals(signed ? 2 : 1, posting.getRevisions().size());
+            }
+            return result.entry().getCurrentRevision().getId();
+        });
+
+        transaction.executeWithoutResult(status -> {
+            var posting = entityManager.find(Posting.class, parentId);
+            assertNotEquals(revisionId, currentId);
+            assertEquals(currentId, posting.getCurrentRevision().getId());
+            assertEquals("new", posting.getCurrentRevision().getBody());
+            assertEquals(signed ? 2 : 1, posting.getTotalRevisions());
+            assertEquals(posting.getTotalRevisions(), posting.getRevisions().size());
+            assertEquals(signed, posting.getRevisions().stream().anyMatch(r -> revisionId.equals(r.getId())));
         });
     }
 

@@ -15,6 +15,7 @@ import jakarta.persistence.Table;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
+import org.hibernate.Hibernate;
 import org.moera.lib.node.types.BodyFormat;
 import org.moera.lib.node.types.SourceFormat;
 import org.moera.node.util.Util;
@@ -319,12 +320,16 @@ public class EntryRevision {
     }
 
     public void addAttachment(EntryAttachment attachment) {
-        attachments.add(attachment);
+        if (Hibernate.isInitialized(attachments)) {
+            attachments.add(attachment);
+        }
         attachment.setEntryRevision(this);
     }
 
     public void removeAttachment(EntryAttachment attachment) {
-        attachments.removeIf(r -> r.getId().equals(attachment.getId()));
+        if (Hibernate.isInitialized(attachments)) {
+            attachments.removeIf(r -> r.getId().equals(attachment.getId()));
+        }
         attachment.setEntryRevision(null);
     }
 
@@ -337,7 +342,9 @@ public class EntryRevision {
     }
 
     public void addLinkedEntry(LinkedEntry linkedEntry) {
-        linkedEntries.add(linkedEntry);
+        if (Hibernate.isInitialized(linkedEntries)) {
+            linkedEntries.add(linkedEntry);
+        }
         linkedEntry.setEntryRevision(this);
     }
 
@@ -350,12 +357,16 @@ public class EntryRevision {
     }
 
     public void addReaction(Reaction reaction) {
-        reactions.add(reaction);
+        if (Hibernate.isInitialized(reactions)) {
+            reactions.add(reaction);
+        }
         reaction.setEntryRevision(this);
     }
 
     public void removeReaction(Reaction reaction) {
-        reactions.removeIf(r -> r.getId().equals(reaction.getId()));
+        if (Hibernate.isInitialized(reactions)) {
+            reactions.removeIf(r -> r.getId().equals(reaction.getId()));
+        }
         reaction.setEntryRevision(null);
     }
 
@@ -368,12 +379,16 @@ public class EntryRevision {
     }
 
     public void addReactionTotal(ReactionTotal reactionTotal) {
-        reactionTotals.add(reactionTotal);
+        if (Hibernate.isInitialized(reactionTotals)) {
+            reactionTotals.add(reactionTotal);
+        }
         reactionTotal.setEntryRevision(this);
     }
 
     public void removeReactionTotal(ReactionTotal reactionTotal) {
-        reactionTotals.removeIf(rt -> rt.getId().equals(reactionTotal.getId()));
+        if (Hibernate.isInitialized(reactionTotals)) {
+            reactionTotals.removeIf(rt -> rt.getId().equals(reactionTotal.getId()));
+        }
         reactionTotal.setEntryRevision(null);
     }
 
@@ -386,12 +401,16 @@ public class EntryRevision {
     }
 
     public void addChild(EntryRevision child) {
-        children.add(child);
+        if (Hibernate.isInitialized(children)) {
+            children.add(child);
+        }
         child.setParent(this);
     }
 
     public void removeChild(EntryRevision child) {
-        children.removeIf(sr -> sr.getId().equals(child.getId()));
+        if (Hibernate.isInitialized(children)) {
+            children.removeIf(sr -> sr.getId().equals(child.getId()));
+        }
         child.setParent(null);
     }
 
@@ -404,12 +423,16 @@ public class EntryRevision {
     }
 
     public void addReply(Entry reply) {
-        replies.add(reply);
+        if (Hibernate.isInitialized(replies)) {
+            replies.add(reply);
+        }
         reply.setRepliedToRevision(this);
     }
 
     public void removeReply(Entry reply) {
-        replies.removeIf(sr -> sr.getId().equals(reply.getId()));
+        if (Hibernate.isInitialized(replies)) {
+            replies.removeIf(sr -> sr.getId().equals(reply.getId()));
+        }
         reply.setRepliedToRevision(null);
     }
 

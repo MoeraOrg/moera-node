@@ -14,6 +14,8 @@ import jakarta.persistence.Table;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
+import org.hibernate.Hibernate;
+
 @Entity
 @Table(name = "remote_media_files")
 public class RemoteMediaFile {
@@ -222,12 +224,16 @@ public class RemoteMediaFile {
     }
 
     public void addPosting(Posting posting) {
-        postings.add(posting);
+        if (Hibernate.isInitialized(postings)) {
+            postings.add(posting);
+        }
         posting.setParentRemoteMedia(this);
     }
 
     public void removePosting(Posting posting) {
-        postings.removeIf(sr -> sr.getId().equals(posting.getId()));
+        if (Hibernate.isInitialized(postings)) {
+            postings.removeIf(sr -> sr.getId().equals(posting.getId()));
+        }
         posting.setParentRemoteMedia(null);
     }
 

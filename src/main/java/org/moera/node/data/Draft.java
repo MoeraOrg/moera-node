@@ -14,6 +14,7 @@ import jakarta.persistence.Table;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
+import org.hibernate.Hibernate;
 import org.moera.lib.node.types.BodyFormat;
 import org.moera.lib.node.types.DraftType;
 import org.moera.lib.node.types.SourceFormat;
@@ -359,12 +360,16 @@ public class Draft {
     }
 
     public void addAttachment(EntryAttachment attachment) {
-        attachments.add(attachment);
+        if (Hibernate.isInitialized(attachments)) {
+            attachments.add(attachment);
+        }
         attachment.setDraft(this);
     }
 
     public void removeAttachment(EntryAttachment attachment) {
-        attachments.removeIf(r -> r.getId().equals(attachment.getId()));
+        if (Hibernate.isInitialized(attachments)) {
+            attachments.removeIf(r -> r.getId().equals(attachment.getId()));
+        }
         attachment.setDraft(null);
     }
 

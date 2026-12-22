@@ -15,6 +15,7 @@ import jakarta.persistence.Table;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
+import org.hibernate.Hibernate;
 import org.moera.node.media.MimeUtil;
 import org.moera.node.util.Util;
 import org.springframework.util.ObjectUtils;
@@ -128,12 +129,16 @@ public class MediaFileOwner {
     }
 
     public void addPosting(Posting posting) {
-        postings.add(posting);
+        if (Hibernate.isInitialized(postings)) {
+            postings.add(posting);
+        }
         posting.setParentMedia(this);
     }
 
     public void removePosting(Posting posting) {
-        postings.removeIf(sr -> sr.getId().equals(posting.getId()));
+        if (Hibernate.isInitialized(postings)) {
+            postings.removeIf(sr -> sr.getId().equals(posting.getId()));
+        }
         posting.setParentMedia(null);
     }
 

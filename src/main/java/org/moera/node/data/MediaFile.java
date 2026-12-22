@@ -16,6 +16,7 @@ import jakarta.persistence.Table;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
+import org.hibernate.Hibernate;
 import org.moera.node.media.MimeUtil;
 import org.moera.node.util.Util;
 
@@ -335,12 +336,16 @@ public class MediaFile {
     }
 
     public void addOwner(MediaFileOwner owner) {
-        owners.add(owner);
+        if (Hibernate.isInitialized(owners)) {
+            owners.add(owner);
+        }
         owner.setMediaFile(this);
     }
 
     public void removeOwner(MediaFileOwner owner) {
-        owners.removeIf(sr -> sr.getId().equals(owner.getId()));
+        if (Hibernate.isInitialized(owners)) {
+            owners.removeIf(sr -> sr.getId().equals(owner.getId()));
+        }
         owner.setMediaFile(null);
     }
 
@@ -353,12 +358,16 @@ public class MediaFile {
     }
 
     public void addPreview(MediaFilePreview preview) {
-        previews.add(preview);
+        if (Hibernate.isInitialized(previews)) {
+            previews.add(preview);
+        }
         preview.setOriginalMediaFile(this);
     }
 
     public void removePreview(MediaFilePreview preview) {
-        previews.removeIf(sr -> sr.getId().equals(preview.getId()));
+        if (Hibernate.isInitialized(previews)) {
+            previews.removeIf(sr -> sr.getId().equals(preview.getId()));
+        }
         preview.setOriginalMediaFile(null);
     }
 

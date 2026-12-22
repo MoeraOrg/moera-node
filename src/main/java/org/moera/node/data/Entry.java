@@ -24,6 +24,7 @@ import jakarta.persistence.Transient;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
+import org.hibernate.Hibernate;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 import org.moera.lib.node.types.BodyFormat;
@@ -650,12 +651,17 @@ public class Entry {
     }
 
     public void addRevision(EntryRevision revision) {
-        revisions.add(revision);
+        // EntryRevision owns the association. Keep the inverse side in sync only if it is already loaded.
+        if (Hibernate.isInitialized(revisions)) {
+            revisions.add(revision);
+        }
         revision.setEntry(this);
     }
 
     public void removeRevision(EntryRevision revision) {
-        revisions.removeIf(r -> r.getId().equals(revision.getId()));
+        if (Hibernate.isInitialized(revisions)) {
+            revisions.removeIf(r -> r.getId().equals(revision.getId()));
+        }
         revision.setEntry(null);
     }
 
@@ -679,12 +685,16 @@ public class Entry {
     }
 
     public void addReactionTotal(ReactionTotal reactionTotal) {
-        reactionTotals.add(reactionTotal);
+        if (Hibernate.isInitialized(reactionTotals)) {
+            reactionTotals.add(reactionTotal);
+        }
         reactionTotal.setEntry(this);
     }
 
     public void removeReactionTotal(ReactionTotal reactionTotal) {
-        reactionTotals.removeIf(rt -> rt.getId().equals(reactionTotal.getId()));
+        if (Hibernate.isInitialized(reactionTotals)) {
+            reactionTotals.removeIf(rt -> rt.getId().equals(reactionTotal.getId()));
+        }
         reactionTotal.setEntry(null);
     }
 
@@ -1579,12 +1589,16 @@ public class Entry {
     }
 
     public void addStory(Story story) {
-        stories.add(story);
+        if (Hibernate.isInitialized(stories)) {
+            stories.add(story);
+        }
         story.setEntry(this);
     }
 
     public void removeStory(Story story) {
-        stories.removeIf(t -> t.getId().equals(story.getId()));
+        if (Hibernate.isInitialized(stories)) {
+            stories.removeIf(t -> t.getId().equals(story.getId()));
+        }
         story.setEntry(null);
     }
 
@@ -1604,12 +1618,16 @@ public class Entry {
     }
 
     public void addSource(EntrySource source) {
-        sources.add(source);
+        if (Hibernate.isInitialized(sources)) {
+            sources.add(source);
+        }
         source.setEntry(this);
     }
 
     public void removeSource(EntrySource source) {
-        sources.removeIf(sr -> sr.getId().equals(source.getId()));
+        if (Hibernate.isInitialized(sources)) {
+            sources.removeIf(sr -> sr.getId().equals(source.getId()));
+        }
         source.setEntry(null);
     }
 
@@ -1622,12 +1640,16 @@ public class Entry {
     }
 
     public void addSubscriber(Subscriber subscriber) {
-        subscribers.add(subscriber);
+        if (Hibernate.isInitialized(subscribers)) {
+            subscribers.add(subscriber);
+        }
         subscriber.setEntry(this);
     }
 
     public void removeSubscriber(Subscriber subscriber) {
-        subscribers.removeIf(sr -> sr.getId().equals(subscriber.getId()));
+        if (Hibernate.isInitialized(subscribers)) {
+            subscribers.removeIf(sr -> sr.getId().equals(subscriber.getId()));
+        }
         subscriber.setEntry(null);
     }
 
@@ -1640,12 +1662,16 @@ public class Entry {
     }
 
     public void addChild(Entry child) {
-        children.add(child);
+        if (Hibernate.isInitialized(children)) {
+            children.add(child);
+        }
         child.setParent(this);
     }
 
     public void removeChild(Entry child) {
-        children.removeIf(sr -> sr.getId().equals(child.getId()));
+        if (Hibernate.isInitialized(children)) {
+            children.removeIf(sr -> sr.getId().equals(child.getId()));
+        }
         child.setParent(null);
     }
 
@@ -1658,12 +1684,16 @@ public class Entry {
     }
 
     public void addReply(Entry reply) {
-        replies.add(reply);
+        if (Hibernate.isInitialized(replies)) {
+            replies.add(reply);
+        }
         reply.setRepliedTo(this);
     }
 
     public void removeReply(Entry reply) {
-        replies.removeIf(sr -> sr.getId().equals(reply.getId()));
+        if (Hibernate.isInitialized(replies)) {
+            replies.removeIf(sr -> sr.getId().equals(reply.getId()));
+        }
         reply.setRepliedTo(null);
     }
 
@@ -1676,12 +1706,16 @@ public class Entry {
     }
 
     public void addPublicPage(PublicPage publicPage) {
-        publicPages.add(publicPage);
+        if (Hibernate.isInitialized(publicPages)) {
+            publicPages.add(publicPage);
+        }
         publicPage.setEntry(this);
     }
 
     public void removePublicPage(PublicPage publicPage) {
-        publicPages.removeIf(pp -> pp.getId() == publicPage.getId());
+        if (Hibernate.isInitialized(publicPages)) {
+            publicPages.removeIf(pp -> pp.getId() == publicPage.getId());
+        }
         publicPage.setEntry(null);
     }
 
@@ -1694,12 +1728,16 @@ public class Entry {
     }
 
     public void addBlockedInstant(BlockedInstant blockedInstant) {
-        blockedInstants.add(blockedInstant);
+        if (Hibernate.isInitialized(blockedInstants)) {
+            blockedInstants.add(blockedInstant);
+        }
         blockedInstant.setEntry(this);
     }
 
     public void removeBlockedInstant(BlockedInstant blockedInstant) {
-        blockedInstants.removeIf(bi -> bi.getId().equals(blockedInstant.getId()));
+        if (Hibernate.isInitialized(blockedInstants)) {
+            blockedInstants.removeIf(bi -> bi.getId().equals(blockedInstant.getId()));
+        }
         blockedInstant.setEntry(null);
     }
 

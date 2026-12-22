@@ -16,6 +16,7 @@ import jakarta.persistence.Transient;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
+import org.hibernate.Hibernate;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 import org.moera.lib.node.types.StorySummaryData;
@@ -510,12 +511,16 @@ public class Story {
     }
 
     public void addSubstory(Story substory) {
-        substories.add(substory);
+        if (Hibernate.isInitialized(substories)) {
+            substories.add(substory);
+        }
         substory.setParent(this);
     }
 
     public void removeSubstory(Story substory) {
-        substories.removeIf(sr -> sr.getId().equals(substory.getId()));
+        if (Hibernate.isInitialized(substories)) {
+            substories.removeIf(sr -> sr.getId().equals(substory.getId()));
+        }
         substory.setParent(null);
     }
 
