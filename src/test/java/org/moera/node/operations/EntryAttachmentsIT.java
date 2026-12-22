@@ -681,6 +681,17 @@ class EntryAttachmentsIT {
     }
 
     @Test
+    void autosavingDraftMetadataDoesNotRewriteEitherBody() {
+        var id = transaction.execute(status -> draft().getId());
+        SQL.clear();
+        transaction.executeWithoutResult(status -> entityManager.find(Draft.class, id).setUpdateImportant(true));
+
+        var updates = SQL.stream().filter(sql -> sql.startsWith("update drafts ")).toList();
+        assertEquals(1, updates.size());
+        assertFalse(updates.getFirst().contains("body"));
+    }
+
+    @Test
     void signingARevisionDoesNotRewriteTheBody() {
         transaction.executeWithoutResult(status -> revision().setSignature(new byte[]{1}));
 

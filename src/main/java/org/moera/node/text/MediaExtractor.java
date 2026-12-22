@@ -17,6 +17,9 @@ public class MediaExtractor {
 
     private static Set<String> extractMediaFileIds(String html) {
         Set<String> ids = new HashSet<>();
+        if (html == null) {
+            return ids;
+        }
         Matcher matcher = HASH_URI_PATTERN.matcher(html);
         while (matcher.find()) {
             ids.add(matcher.group(1));
@@ -39,10 +42,6 @@ public class MediaExtractor {
     public static Set<String> extractMediaFileIds(Body body) {
         Set<String> ids = extractMediaFileIds(body.getText());
         ids.addAll(extractMediaFileIds(body.getLinkPreviews()));
-        body.getLinkPreviews().stream()
-            .map(LinkPreview::getImageHash)
-            .filter(h -> !ObjectUtils.isEmpty(h))
-            .forEach(ids::add);
         return ids;
     }
 

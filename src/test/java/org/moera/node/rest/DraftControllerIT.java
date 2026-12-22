@@ -26,6 +26,7 @@ import org.moera.lib.node.types.DraftType;
 import org.moera.lib.node.types.Scope;
 import org.moera.lib.node.types.SourceFormat;
 import org.moera.lib.node.types.body.Body;
+import org.moera.lib.node.types.body.LinkPreview;
 import org.moera.node.data.Draft;
 import org.moera.node.data.DraftRepository;
 import org.moera.node.data.EntryAttachment;
@@ -58,6 +59,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -155,6 +157,53 @@ class DraftControllerIT {
     }
 
     @Test
+    void autosaveReusesBothBodiesAndRemovesOldAttachmentsWhenNoMediaRemain() {
+        transaction.executeWithoutResult(status -> {
+            var draft = entityManager.find(Draft.class, draftId);
+            var remote = new RemoteMediaFile();
+            remote.setId(UUID.randomUUID());
+            remote.setNodeId(nodeId);
+            remote.setNodeName("remote_0");
+            remote.setMediaId(UUID.randomUUID().toString());
+            remote.setDigest(new byte[32]);
+            entityManager.persist(remote);
+            var attachment = new EntryAttachment(draft, null, 0);
+            attachment.setRemoteMediaFile(remote);
+            entityManager.persist(attachment);
+        });
+        var text = text();
+        var rendered = new Body("{\"subject\":\"Subject only\"}");
+        when(textConverter.toHtml(text.getBodySrcFormat(), text.getBodySrc())).thenReturn(rendered);
+
+        var saved = transaction.execute(status -> draftController.put(draftId.toString(), text));
+
+        assertSame(text.getBodySrc(), saved.getBodySrc());
+        assertSame(rendered, saved.getBody());
+        assertTrue(saved.getMedia().isEmpty());
+        transaction.executeWithoutResult(status -> {
+            var draft = entityManager.find(Draft.class, draftId);
+            assertTrue(draft.getAttachments().isEmpty());
+            assertEquals(rendered.getEncoded(), draft.getBody());
+            assertEquals(text.getBodySrc().getEncoded(), draft.getBodySrc());
+        });
+    }
+
+    @Test
+    void autosaveKeepsApplicationBodySeparateFromEmptySourceOnPartialUpdate() {
+        var text = text();
+        text.setBodySrcFormat(SourceFormat.APPLICATION);
+        text.setBodySrc(new Body("{\"payload\":123}"));
+        var created = transaction.execute(status -> draftController.post(text).getBody());
+        assertEquals(Body.EMPTY, created.getBodySrc().getEncoded());
+        assertEquals(text.getBodySrc().getEncoded(), created.getBody().getEncoded());
+
+        text.setBodySrc(null);
+        var updated = transaction.execute(status -> draftController.put(created.getId(), text));
+        assertEquals(Body.EMPTY, updated.getBodySrc().getEncoded());
+        assertEquals(created.getBody().getEncoded(), updated.getBody().getEncoded());
+    }
+
+    @Test
     void deletedDraftIsNotFoundBeforeValidatingAttachments() {
         transaction.executeWithoutResult(status -> draftRepository.deleteById(draftId));
         when(mediaOperations.validateAttachments(any(), any(), anyBoolean(), anyBoolean()))
@@ -235,13 +284,14 @@ class DraftControllerIT {
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void writeResponseUsesCurrentAttachmentsAndStandaloneChildIdsWithoutLoadingPostings(boolean create) {
+        String hash = UUID.randomUUID().toString();
         var ownerId = UUID.randomUUID();
         var remoteId = UUID.randomUUID();
         var localPostingId = UUID.randomUUID();
         var remotePostingId = UUID.randomUUID();
         transaction.executeWithoutResult(status -> {
             var file = new MediaFile();
-            file.setId(UUID.randomUUID().toString());
+            file.setId(hash);
             file.setMimeType("image/png");
             file.setDigest(new byte[32]);
             entityManager.persist(file);
@@ -274,8 +324,12 @@ class DraftControllerIT {
                 }
             }
         });
-        when(textConverter.toHtml(any(SourceFormat.class), any(Body.class)))
-            .thenReturn(new Body("{\"text\":\"Saved draft\"}"));
+        var preview = new LinkPreview();
+        preview.setImageHash(hash);
+        var rendered = new Body();
+        rendered.setSubject("Saved draft");
+        rendered.setLinkPreviews(List.of(preview));
+        when(textConverter.toHtml(any(SourceFormat.class), any(Body.class))).thenReturn(rendered);
         transaction.executeWithoutResult(status -> {
             var owner = entityManager.find(MediaFileOwner.class, ownerId);
             owner.setTitle("Current local title");
@@ -290,8 +344,10 @@ class DraftControllerIT {
                 ? draftController.post(text()).getBody()
                 : draftController.put(draftId.toString(), text());
 
-            assertEquals("Saved draft", info.getBody().getText());
+            assertSame(rendered, info.getBody());
             assertEquals(2, info.getMedia().size());
+            assertTrue(info.getMedia().get(0).isEmbedded());
+            assertFalse(info.getMedia().get(1).isEmbedded());
             assertEquals(localPostingId.toString(), info.getMedia().get(0).getPostingId());
             assertEquals("Current local title", info.getMedia().get(0).getMedia().getTitle());
             assertEquals(remotePostingId.toString(), info.getMedia().get(1).getPostingId());

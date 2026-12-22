@@ -4,7 +4,6 @@ import org.moera.lib.node.types.BodyFormat;
 import org.moera.lib.node.types.CommentOperations;
 import org.moera.lib.node.types.DraftInfo;
 import org.moera.lib.node.types.PostingOperations;
-import org.moera.lib.node.types.body.Body;
 import org.moera.node.media.DirectServeOperations;
 import org.moera.node.data.Draft;
 import org.moera.node.media.grant.MediaGrantGenerator;
@@ -23,6 +22,17 @@ public class DraftInfoUtil {
 
     public static DraftInfo build(
         Draft draft, DraftAttachmentsProvider attachmentsProvider, DirectServeOperations directServe, Options options
+    ) {
+        EntryBodies bodies = EntryBodies.decode(draft.getBodySrc(), draft.getBody());
+        return build(draft, bodies, attachmentsProvider, directServe, options);
+    }
+
+    public static DraftInfo build(
+        Draft draft,
+        EntryBodies bodies,
+        DraftAttachmentsProvider attachmentsProvider,
+        DirectServeOperations directServe,
+        Options options
     ) {
         DraftInfo draftInfo = new DraftInfo();
         
@@ -54,9 +64,9 @@ public class DraftInfoUtil {
             )
         );
 
-        draftInfo.setBodySrc(new Body(draft.getBodySrc()));
+        draftInfo.setBodySrc(bodies.source());
         draftInfo.setBodySrcFormat(draft.getBodySrcFormat());
-        draftInfo.setBody(new Body(draft.getBody()));
+        draftInfo.setBody(bodies.body());
         draftInfo.setBodyFormat(BodyFormat.forValue(draft.getBodyFormat()));
 
         var grantSupplier = options != null ? new MediaGrantGenerator(options) : null;

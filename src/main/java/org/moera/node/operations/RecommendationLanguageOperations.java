@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import jakarta.inject.Inject;
 
@@ -42,16 +43,20 @@ public class RecommendationLanguageOperations {
 
     public void scan(UUID nodeId, Body body) {
         if (body != null) {
-            scan(nodeId, body.getEncoded());
+            scan(nodeId, () -> entryLanguageDetector.detect(body));
         }
     }
 
     public void scan(UUID nodeId, String encodedBody) {
+        scan(nodeId, () -> entryLanguageDetector.detectEncoded(encodedBody));
+    }
+
+    private void scan(UUID nodeId, Supplier<String> detectLanguage) {
         Options options = domains.getDomainOptions(nodeId);
         if (options == null) {
             return;
         }
-        String language = entryLanguageDetector.detectEncoded(encodedBody);
+        String language = detectLanguage.get();
         if (language != null && !acceptedLanguages(options).contains(language)) {
             include(options, List.of(language), false);
         }

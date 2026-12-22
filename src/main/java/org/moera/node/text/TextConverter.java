@@ -11,6 +11,7 @@ import org.moera.node.data.EntryRevision;
 import org.moera.node.global.ServeContext;
 import org.moera.node.global.UniversalContext;
 import org.moera.node.media.LocalRemoteMedia;
+import org.moera.node.model.BodyUtil;
 import org.moera.node.text.sanitizer.HtmlSanitizer;
 import org.moera.node.text.shorten.Shortener;
 import org.springframework.stereotype.Component;
@@ -38,7 +39,11 @@ public class TextConverter {
     }
 
     public Body toHtml(SourceFormat format, Body source) {
-        Body converted = source.clone();
+        if (format == SourceFormat.HTML || format == SourceFormat.HTML__VISUAL) {
+            return source;
+        }
+
+        Body converted = BodyUtil.cloneWithoutText(source);
         converted.setSubject(source.getSubject());
         converted.setText(toHtml(format, source.getText()));
         return converted;
@@ -90,19 +95,20 @@ public class TextConverter {
             revision.setBodySrc(bodySrc.getEncoded());
             revision.setBodyFormat(bodyFormat.getValue());
             if (BodyFormat.MESSAGE.equals(bodyFormat)) {
-                body = sourceBody.clone();
+                body = sourceBody;
                 revision.setBody(sourceBody.getEncoded());
                 revision.setSaneBody(
                     HtmlSanitizer.sanitizeIfNeeded(body, false, media, noFollowOnLinks, serveContext)
                 );
 
-                Body bodyPreview = sourceBodyPreview.clone();
                 revision.setBodyPreview(sourceBodyPreview.getEncoded());
                 revision.setSaneBodyPreview(HtmlSanitizer.sanitizeIfNeeded(
-                    !ObjectUtils.isEmpty(bodyPreview.getText())
-                        ? bodyPreview
-                        : body, true, media, noFollowOnLinks, serveContext)
-                );
+                    !ObjectUtils.isEmpty(sourceBodyPreview.getText()) ? sourceBodyPreview : body,
+                    true,
+                    media,
+                    noFollowOnLinks,
+                    serveContext
+                ));
             } else {
                 revision.setBody(sourceBody.getEncoded());
                 revision.setSaneBody(null);

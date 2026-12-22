@@ -43,6 +43,8 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
@@ -237,9 +239,12 @@ class RecommendationLanguageOperationsTest {
     }
 
     @Test
-    void recordsTheLanguageOfAnEntry() {
-        operations.scan(NODE_ID, body());
+    void recordsTheLanguageOfAnEntryWithoutEncodingItsBody() {
+        var source = spy(body());
 
+        operations.scan(NODE_ID, source);
+
+        verify(source, never()).getEncoded();
         assertEquals("en,pl", options.getString(ACCEPTED));
     }
 

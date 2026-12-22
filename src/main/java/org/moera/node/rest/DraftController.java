@@ -48,6 +48,7 @@ import org.moera.node.media.MediaOperations;
 import org.moera.node.model.AvatarDescriptionUtil;
 import org.moera.node.model.DraftInfoUtil;
 import org.moera.node.model.DraftTextUtil;
+import org.moera.node.model.EntryBodies;
 import org.moera.node.model.ObjectNotFoundFailure;
 import org.moera.node.operations.DraftAttachmentsProvider;
 import org.moera.node.operations.MediaPostingIds;
@@ -235,16 +236,16 @@ public class DraftController {
             draft.setOwnerAvatarShape(requestContext.getAvatar().getShape());
         }
         draft.setCreatedAt(Util.now());
-        DraftTextUtil.toDraft(draftText, draft, textConverter, media);
+        EntryBodies bodies = DraftTextUtil.toDraft(draftText, draft, textConverter, media);
         updateDeadline(draft);
         draft = draftRepository.save(draft);
-        updateAttachments(draft, media);
+        updateAttachments(draft, bodies.body(), media);
 
         requestContext.send(new DraftAddedLiberin(draft));
 
         return ResponseEntity
             .created(URI.create("/drafts/" + draft.getId()))
-            .body(buildUpdatedDraftInfo(draft));
+            .body(buildUpdatedDraftInfo(draft, bodies));
     }
 
     @PutMapping("/{id}")
@@ -265,19 +266,20 @@ public class DraftController {
         Draft draft = draftRepository.findByIdForUpdate(requestContext.nodeId(), draftId)
             .orElseThrow(() -> new ObjectNotFoundFailure("draft.not-found"));
         List<LocalRemoteMedia> media = validate(draftText);
-        DraftTextUtil.toDraft(draftText, draft, textConverter, media);
+        EntryBodies bodies = DraftTextUtil.toDraft(draftText, draft, textConverter, media);
         updateDeadline(draft);
-        updateAttachments(draft, media);
+        updateAttachments(draft, bodies.body(), media);
 
         requestContext.send(new DraftUpdatedLiberin(draft));
 
-        return buildUpdatedDraftInfo(draft);
+        return buildUpdatedDraftInfo(draft, bodies);
     }
 
-    private DraftInfo buildUpdatedDraftInfo(Draft draft) {
+    private DraftInfo buildUpdatedDraftInfo(Draft draft, EntryBodies bodies) {
         var postingIds = MediaPostingIds.load(postingRepository, null, draft.getAttachments());
         return DraftInfoUtil.build(
             draft,
+            bodies,
             DraftAttachmentsProvider.relations(directServeOperations, postingIds),
             directServeOperations,
             requestContext.getOptions()
@@ -306,7 +308,7 @@ public class DraftController {
         );
     }
 
-    private void updateAttachments(Draft draft, List<LocalRemoteMedia> media) {
+    private void updateAttachments(Draft draft, Body body, List<LocalRemoteMedia> media) {
         Set<EntryAttachment> attachments = new HashSet<>(draft.getAttachments());
         List<RemoteMediaFile> remoteMediaFiles = new ArrayList<>();
         for (EntryAttachment ea : attachments) {
@@ -317,7 +319,11 @@ public class DraftController {
             entryAttachmentRepository.delete(ea);
         }
 
-        Set<String> embedded = MediaExtractor.extractMediaFileIds(new Body(draft.getBody()));
+        if (media.isEmpty()) {
+            return;
+        }
+
+        Set<String> embedded = MediaExtractor.extractMediaFileIds(body);
 
         int ordinal = 0;
         for (LocalRemoteMedia lrm : media) {

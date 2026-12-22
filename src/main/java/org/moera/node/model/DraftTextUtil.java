@@ -24,8 +24,11 @@ public class DraftTextUtil {
 
     private static final Logger log = LoggerFactory.getLogger(DraftTextUtil.class);
 
-    public static void toDraft(
-        DraftText draftText, Draft draft, TextConverter textConverter, List<LocalRemoteMedia> media
+    public static EntryBodies toDraft(
+        DraftText draftText,
+        Draft draft,
+        TextConverter textConverter,
+        List<LocalRemoteMedia> media
     ) {
         draft.setDraftType(draftText.getDraftType());
         draft.setEditedAt(Util.now());
@@ -66,26 +69,7 @@ public class DraftTextUtil {
             draft.setBodySrcFormat(draftText.getBodySrcFormat());
         }
 
-        if (!ObjectUtils.isEmpty(draftText.getBodySrc())) {
-            if (draft.getBodySrcFormat() != SourceFormat.APPLICATION) {
-                draft.setBodySrc(draftText.getBodySrc().getEncoded());
-                Body body = textConverter.toHtml(draft.getBodySrcFormat(), draftText.getBodySrc());
-                draft.setBody(body.getEncoded());
-                draft.setBodyFormat(BodyFormat.MESSAGE.getValue());
-                String heading = HeadingExtractor.extractHeading(body, null, true);
-                if (ObjectUtils.isEmpty(heading)) {
-                    heading = getAttachmentIcons(body, media);
-                }
-                if (heading == null) {
-                    heading = "";
-                }
-                draft.setHeading(heading);
-            } else {
-                draft.setBodySrc(Body.EMPTY);
-                draft.setBody(draftText.getBodySrc().getEncoded());
-                draft.setBodyFormat(BodyFormat.APPLICATION.getValue());
-            }
-        }
+        EntryBodies bodies = updateBody(draftText.getBodySrc(), draft, textConverter, media);
 
         if (draftText.getMediaCaptions() != null) {
             try {
@@ -123,6 +107,37 @@ public class DraftTextUtil {
                 log.error("Error serializing DraftText.commentOperations", e);
             }
         }
+
+        return bodies;
+    }
+
+    private static EntryBodies updateBody(
+        Body source,
+        Draft draft,
+        TextConverter textConverter,
+        List<LocalRemoteMedia> media
+    ) {
+        if (source == null) {
+            return EntryBodies.decode(draft.getBodySrc(), draft.getBody());
+        }
+        if (draft.getBodySrcFormat() == SourceFormat.APPLICATION) {
+            draft.setBodySrc(Body.EMPTY);
+            draft.setBody(source.getEncoded());
+            draft.setBodyFormat(BodyFormat.APPLICATION.getValue());
+            return new EntryBodies(new Body(Body.EMPTY), source);
+        }
+
+        draft.setBodySrc(source.getEncoded());
+        Body body = textConverter.toHtml(draft.getBodySrcFormat(), source);
+        draft.setBody(body.getEncoded());
+        draft.setBodyFormat(BodyFormat.MESSAGE.getValue());
+        String heading = HeadingExtractor.extractHeading(body, null, true);
+        if (ObjectUtils.isEmpty(heading)) {
+            heading = getAttachmentIcons(body, media);
+        }
+        draft.setHeading(heading != null ? heading : "");
+
+        return new EntryBodies(source, body);
     }
 
     private static String getAttachmentIcons(Body body, List<LocalRemoteMedia> media) {

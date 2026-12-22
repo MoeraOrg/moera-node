@@ -192,14 +192,16 @@ public class PostingInfoUtil {
                 AvatarImageUtil.build(posting.getOwnerAvatarMediaFile(), posting.getOwnerAvatarShape(), directServe));
         }
         info.setBodyPreview(new Body(revision.getBodyPreview()));
-        if (includeSource && !ObjectUtils.isEmpty(revision.getBodySrc())) {
-            info.setBodySrc(new Body(revision.getBodySrc()));
-        }
+        EntryBodies bodies = EntryBodies.decode(
+            includeSource && !ObjectUtils.isEmpty(revision.getBodySrc()) ? revision.getBodySrc() : null,
+            revision.getBody()
+        );
+        info.setBodySrc(bodies.source());
         info.setBodySrcHash(revision.getReceiverBodySrcHash() != null
             ? revision.getReceiverBodySrcHash()
             : CryptoUtil.digest(CryptoUtil.fingerprint(revision.getBodySrc())));
         info.setBodySrcFormat(revision.getBodySrcFormat());
-        info.setBody(new Body(revision.getBody()));
+        info.setBody(bodies.body());
         info.setBodyFormat(BodyFormat.forValue(revision.getBodyFormat()));
         var grantSupplier = options != null ? new MediaGrantGenerator(options) : null;
         info.setMedia(mediaAttachmentsProvider.getMediaAttachments(revision, grantSupplier));

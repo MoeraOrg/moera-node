@@ -15,6 +15,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 import org.hibernate.Hibernate;
+import org.hibernate.annotations.DynamicUpdate;
 import org.moera.lib.node.types.BodyFormat;
 import org.moera.lib.node.types.DraftType;
 import org.moera.lib.node.types.SourceFormat;
@@ -22,6 +23,7 @@ import org.moera.node.util.Util;
 
 @Entity
 @Table(name = "drafts")
+@DynamicUpdate
 public class Draft {
 
     @Id

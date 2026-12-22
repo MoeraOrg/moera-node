@@ -128,12 +128,11 @@ public class CommentInfoUtil {
         commentInfo.setRevisionId(revision.getId().toString());
         commentInfo.setTotalRevisions(comment.getTotalRevisions());
         commentInfo.setBodyPreview(new Body(revision.getBodyPreview()));
-        if (includeSource) {
-            commentInfo.setBodySrc(new Body(revision.getBodySrc()));
-        }
+        EntryBodies bodies = EntryBodies.decode(includeSource ? revision.getBodySrc() : null, revision.getBody());
+        commentInfo.setBodySrc(bodies.source());
         commentInfo.setBodySrcHash(CryptoUtil.digest(CryptoUtil.fingerprint(revision.getBodySrc())));
         commentInfo.setBodySrcFormat(revision.getBodySrcFormat());
-        commentInfo.setBody(new Body(revision.getBody()));
+        commentInfo.setBody(bodies.body());
         commentInfo.setBodyFormat(BodyFormat.forValue(revision.getBodyFormat()));
         var grantSupplier = options != null ? new MediaGrantGenerator(options) : null;
         commentInfo.setMedia(mediaAttachmentsProvider.getMediaAttachments(revision, grantSupplier));
