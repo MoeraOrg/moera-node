@@ -64,19 +64,30 @@ class HtmlFragmentTest {
         String paragraph = "<p>word <b>next</b> tail</p>";
         body.setText("  <div>before " + paragraph.repeat(24) + "</div>\n");
 
-        String expected = "<div>\n before\n" + (" " + paragraph + "\n").repeat(5) + " <p></p>\n</div>";
+        String expected = "<div>\n before\n" + (" " + paragraph + "\n").repeat(5) + "</div>";
         assertEquals(expected, Shortener.shorten(body, true).getText());
         assertFalse(Shortener.shorten(body, false).getText().contains("…"));
     }
 
-    @Test
-    void trailingTextDeterminesWhetherTheLastLineFits() {
+    @ParameterizedTest
+    @ValueSource(strings = {"<p>abc</p>", "<blockquote>quote</blockquote>"})
+    void trailingTextDeterminesWhetherTheLastLineFits(String nextBlock) {
         var body = new Body();
-        body.setText("<p>abc</p>".repeat(10));
+        body.setText("<p>abc</p>".repeat(8) + nextBlock.repeat(2));
         assertNull(Shortener.shorten(body, false));
 
         body.setText(body.getText() + "tail");
-        assertEquals("<p>abc</p>\n".repeat(8) + "<p></p>", Shortener.shorten(body, false).getText());
+        assertEquals("<p>abc</p>\n".repeat(7) + "<p>abc</p>", Shortener.shorten(body, false).getText());
+    }
+
+    @Test
+    void previewStopsBeforeTheNextListItem() {
+        var body = new Body();
+        String item = "<li><b>item</b></li>";
+        body.setText("<ol>" + item.repeat(12) + "</ol>");
+
+        String expected = "<ol>\n" + (" " + item + "\n").repeat(8) + "</ol>";
+        assertEquals(expected, Shortener.shorten(body, false).getText());
     }
 
 }

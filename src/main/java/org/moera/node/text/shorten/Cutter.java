@@ -73,7 +73,7 @@ class Cutter implements NodeFilter {
                 target = target.parent();
             }
         }
-        return FilterResult.CONTINUE;
+        return offset.less(cut) ? FilterResult.CONTINUE : FilterResult.STOP;
     }
 
 }
