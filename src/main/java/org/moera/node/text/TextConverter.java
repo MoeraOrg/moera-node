@@ -121,9 +121,9 @@ public class TextConverter {
         Body body, List<LocalRemoteMedia> media, boolean collapseQuotations, EntryRevision revision
     ) {
         if (!revision.getBodyFormat().equals(BodyFormat.APPLICATION.getValue())) {
-            String heading = HeadingExtractor.extractHeading(body, media, collapseQuotations);
-            revision.setHeading(heading);
-            revision.setDescription(HeadingExtractor.extractDescription(body, media, collapseQuotations, heading));
+            var summary = HeadingExtractor.extract(body, media, collapseQuotations);
+            revision.setHeading(summary.heading());
+            revision.setDescription(summary.description());
         }
     }
 

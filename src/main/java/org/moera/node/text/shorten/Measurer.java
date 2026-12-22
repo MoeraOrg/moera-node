@@ -94,8 +94,9 @@ class Measurer implements NodeFilter {
     }
 
     private void scanText(String text) {
-        for (int i = 0; i < text.length() - 1; i++) {
-            if (i == text.length() - 1 || isSpace(text.charAt(i + 1))) {
+        int limit = Math.min(text.length() - 1, textMax().getAbsolute() - offset.getAbsolute() + 1);
+        for (int i = 0; i < limit; i++) {
+            if (isSpace(text.charAt(i + 1))) {
                 if (SENTENCE_END.indexOf(text.charAt(i)) >= 0) {
                     sentenceCut = closest(sentenceCut, offset.plus(i + 1));
                     continue;

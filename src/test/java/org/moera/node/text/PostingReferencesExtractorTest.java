@@ -117,6 +117,19 @@ class PostingReferencesExtractorTest {
     }
 
     @Test
+    void findsAnUppercaseAttributeAfterALongPrefix() {
+        assertEquals(Set.of(new PostingReferencesExtractor.Reference("alice_0", "abc")),
+            extract("<section>" + "<p>text</p>".repeat(10000)
+                + "<A HREF='https://moera.page/@alice/~/post/abc'>last</A></section>"));
+    }
+
+    @Test
+    void findsLinksReparentedOutsideOfAMalformedTable() {
+        assertEquals(Set.of(new PostingReferencesExtractor.Reference("alice_0", "abc")),
+            extract("<table><a href='https://moera.page/@alice/~/post/abc'>text</a></table>"));
+    }
+
+    @Test
     void malformedCandidateDoesNotHideTheNextLink() {
         assertEquals(Set.of(new PostingReferencesExtractor.Reference("alice_0", "abc")),
             extract("""
