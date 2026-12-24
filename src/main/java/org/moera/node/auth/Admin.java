@@ -11,6 +11,7 @@ import org.moera.lib.node.types.Scope;
 @Retention(RetentionPolicy.RUNTIME)
 public @interface Admin {
 
-    Scope value();
+    /** All listed administrative scopes are required. */
+    Scope[] value();
 
 }

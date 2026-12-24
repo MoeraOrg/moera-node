@@ -118,6 +118,20 @@ class RemotePostingControllerTest {
     }
 
     @Test
+    void savingRemotePostingLeavesExistingRecommendationStatusIntact() {
+        when(requestContext.isAdmin(Scope.ADD_POST)).thenReturn(true);
+        when(requestContext.isAdmin(Scope.UPDATE_FEEDS)).thenReturn(true);
+        StoryAttributes saved = publication("favorites", 1000L, false, true, true, false);
+
+        remotePostingController.republish("remote_0", "posting", attributes(List.of(saved)));
+
+        var captor = ArgumentCaptor.forClass(Pick.class);
+        verify(pickerPool).pickAfterCommit(captor.capture());
+        Assertions.assertNull(captor.getValue().getRecommended());
+        Assertions.assertFalse(captor.getValue().isAllowMultiple());
+    }
+
+    @Test
     void republishRequiresPermissionToCreatePosting() {
         when(requestContext.getClientName(Scope.ADD_POST)).thenReturn("client");
         when(requestContext.getOptions()).thenReturn(options);

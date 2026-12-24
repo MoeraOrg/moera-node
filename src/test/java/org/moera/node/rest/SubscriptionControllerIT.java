@@ -15,6 +15,8 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.moera.lib.node.types.Scope;
 import org.moera.lib.node.types.SubscriptionDescription;
 import org.moera.lib.node.types.SubscriptionType;
@@ -201,10 +203,11 @@ class SubscriptionControllerIT {
         verify(context).send(any(SubscriptionAddedLiberin.class));
     }
 
-    @Test
-    void distinctDestinationsShareOneFeedRegistrationDespiteAnExtraneousPostingId() {
+    @ParameterizedTest
+    @ValueSource(strings = {Feed.EXPLORE, Feed.FAVORITES, Feed.READ_LATER})
+    void distinctDestinationsShareOneFeedRegistrationDespiteAnExtraneousPostingId(String feedName) {
         controllerTransaction.execute(status -> controller.post(description));
-        description.setFeedName(Feed.EXPLORE);
+        description.setFeedName(feedName);
         description.setRemotePostingId("unused");
         var other = controllerTransaction.execute(status -> controller.post(description));
 

@@ -330,7 +330,7 @@ public class PostingController {
         );
 
         UUID postingId = Util.uuid(id).orElseThrow(() -> new ObjectNotFoundFailure("posting.not-found"));
-        Posting posting = postingRepository.findFullByNodeIdAndId(requestContext.nodeId(), postingId)
+        Posting posting = postingRepository.findByNodeIdAndIdForUpdate(requestContext.nodeId(), postingId)
             .orElseThrow(() -> new ObjectNotFoundFailure("posting.not-found"));
         if (!requestContext.isPrincipal(posting.getViewE(), Scope.VIEW_CONTENT)) {
             throw new ObjectNotFoundFailure("posting.not-found");
@@ -351,7 +351,6 @@ public class PostingController {
             throw new UserBlockedException();
         }
 
-        entityManager.lock(posting, LockModeType.PESSIMISTIC_WRITE);
         if (changeView) {
             Principal latestView = posting.getViewE();
             posting.setViewPrincipal(attributes.getPostingView());

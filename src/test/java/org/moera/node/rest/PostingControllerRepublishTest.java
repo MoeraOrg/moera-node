@@ -4,7 +4,6 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import jakarta.persistence.EntityManager;
 
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -57,9 +56,6 @@ class PostingControllerRepublishTest {
     private StoryOperations storyOperations;
 
     @Mock
-    private EntityManager entityManager;
-
-    @Mock
     private BlockedUserOperations blockedUserOperations;
 
     @InjectMocks
@@ -107,7 +103,7 @@ class PostingControllerRepublishTest {
     @Test
     void republishRejectsInvisiblePosting() {
         Posting posting = posting();
-        when(postingRepository.findFullByNodeIdAndId(any(), eq(POSTING_ID))).thenReturn(Optional.of(posting));
+        when(postingRepository.findByNodeIdAndIdForUpdate(any(), eq(POSTING_ID))).thenReturn(Optional.of(posting));
         PostingRepublishAttributes attributes = attributes();
 
         Assertions.assertThrows(
@@ -121,7 +117,7 @@ class PostingControllerRepublishTest {
     @ValueSource(booleans = {false, true})
     void republishRequiresFeedPermissionAndEditPermissionForVisibilityChanges(boolean changeView) {
         Posting posting = posting();
-        when(postingRepository.findFullByNodeIdAndId(any(), eq(POSTING_ID))).thenReturn(Optional.of(posting));
+        when(postingRepository.findByNodeIdAndIdForUpdate(any(), eq(POSTING_ID))).thenReturn(Optional.of(posting));
         when(requestContext.isPrincipal(posting.getViewE(), Scope.VIEW_CONTENT)).thenReturn(true);
         when(requestContext.isAdmin(any(Scope.class))).thenAnswer(invocation ->
             changeView && invocation.getArgument(0) == Scope.UPDATE_FEEDS
@@ -167,7 +163,7 @@ class PostingControllerRepublishTest {
     }
 
     private void allowPosting(Posting posting) {
-        when(postingRepository.findFullByNodeIdAndId(any(), eq(POSTING_ID))).thenReturn(Optional.of(posting));
+        when(postingRepository.findByNodeIdAndIdForUpdate(any(), eq(POSTING_ID))).thenReturn(Optional.of(posting));
         when(requestContext.isPrincipal(posting.getViewE(), Scope.VIEW_CONTENT)).thenReturn(true);
         when(requestContext.isAdmin(Scope.UPDATE_FEEDS)).thenReturn(true);
     }

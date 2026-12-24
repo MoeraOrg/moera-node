@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
+import jakarta.persistence.EntityManager;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -104,7 +105,7 @@ class StorySearchNotificationsTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {Feed.NEWS, Feed.EXPLORE, Feed.INSTANT})
+    @ValueSource(strings = {Feed.NEWS, Feed.EXPLORE, Feed.INSTANT, Feed.FAVORITES, Feed.READ_LATER})
     void deletionFromAdminFeedDoesNotNotifySearch(String feed) {
         TestReceptor receptor = receptor();
         Story story = story(true);
@@ -172,6 +173,7 @@ class StorySearchNotificationsTest {
         PostingRepository postingRepository = mock(PostingRepository.class);
         when(postingRepository.save(posting)).thenReturn(posting);
         PostingOperations postingOperations = new PostingOperations();
+        ReflectionTestUtils.setField(postingOperations, "entityManager", mock(EntityManager.class));
         ReflectionTestUtils.setField(postingOperations, "universalContext", universalContext);
         ReflectionTestUtils.setField(postingOperations, "storyOperations", storyOperations);
         ReflectionTestUtils.setField(postingOperations, "postingRepository", postingRepository);

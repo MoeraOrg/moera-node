@@ -3,6 +3,7 @@ package org.moera.node.auth;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.net.UnknownHostException;
+import java.util.Arrays;
 import java.util.Locale;
 import java.util.Objects;
 import jakarta.annotation.PostConstruct;
@@ -91,8 +92,11 @@ public class AuthenticationInterceptor implements HandlerInterceptor {
                 throw new AuthenticationException();
             }
             Admin adminAnnotation = handlerMethod.getMethodAnnotation(Admin.class);
-            if (adminAnnotation != null && !requestContext.isAdmin(adminAnnotation.value())) {
-                throw new AuthenticationException();
+            if (adminAnnotation != null) {
+                Scope[] scopes = adminAnnotation.value();
+                if (scopes.length == 0 || !Arrays.stream(scopes).allMatch(requestContext::isAdmin)) {
+                    throw new AuthenticationException();
+                }
             }
 
             return true;

@@ -72,7 +72,7 @@ public class StoryController {
     private Transaction tx;
 
     @GetMapping
-    @Admin(Scope.VIEW_CONTENT)
+    @Admin({Scope.VIEW_CONTENT, Scope.VIEW_FEEDS})
     @Transactional
     public List<StoryInfo> getByExternalSourceUri(@RequestParam String external) {
         log.info("GET /stories (external = {})", LogUtil.format(external));

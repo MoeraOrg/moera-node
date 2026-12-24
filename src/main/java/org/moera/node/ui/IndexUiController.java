@@ -73,11 +73,13 @@ public class IndexUiController {
                 Disallow: /moera/connect
                 Disallow: /moera/email-verified
                 Disallow: /moera/explore
+                Disallow: /moera/favorites
                 Disallow: /moera/gotoname
                 Disallow: /moera/grant
                 Disallow: /moera/instants
                 Disallow: /moera/mnemonic
                 Disallow: /moera/news
+                Disallow: /moera/read-later
                 Disallow: /moera/recommendation-languages
                 Disallow: /moera/search
                 Disallow: /moera/settings

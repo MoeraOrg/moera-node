@@ -5,8 +5,10 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
@@ -128,6 +130,20 @@ public class StoryOperations {
         ));
     }
 
+    public boolean isInSaved(Entry entry) {
+        return !storyRepository.findFeedNamesByEntryAndStoryType(
+            entry.getNodeId(), entry.getId(), StoryType.POSTING_ADDED, Set.of(Feed.FAVORITES, Feed.READ_LATER)
+        ).isEmpty();
+    }
+
+    private Set<String> findDistinctFeedsForUpdate(Entry entry) {
+        // Serialize saves and remote deletion before reading the committed feed membership.
+        entityManager.lock(entry, LockModeType.PESSIMISTIC_WRITE);
+        return storyRepository.findFeedNamesByEntryAndStoryType(
+            entry.getNodeId(), entry.getId(), StoryType.POSTING_ADDED, Feed.DISTINCT
+        );
+    }
+
     public void publish(Entry entry, List<StoryAttributes> publications) {
         if (ObjectUtils.isEmpty(publications)) {
             return;
@@ -139,6 +155,10 @@ public class StoryOperations {
             ? findPostingPublications(universalContext.nodeId(), entry)
             : List.of();
         Long earliestPublishedAt = findEarliestPublishedAt(postingStories);
+        Set<String> distinctFeeds = new HashSet<>();
+        if (publications.stream().map(StoryAttributes::getFeedName).anyMatch(Feed::isDistinct)) {
+            distinctFeeds.addAll(findDistinctFeedsForUpdate(entry));
+        }
 
         for (StoryAttributes publication : publications) {
             Story story = new Story(UUID.randomUUID(), universalContext.nodeId(), StoryType.POSTING_ADDED);
@@ -149,6 +169,9 @@ public class StoryOperations {
             }
             story.setFeedName(Feed.TIMELINE);
             StoryAttributesUtil.toStory(publication, story);
+            if (Feed.isDistinct(story.getFeedName()) && !distinctFeeds.add(story.getFeedName())) {
+                continue;
+            }
             updateMoment(story, universalContext.nodeId());
             story = storyRepository.saveAndFlush(story);
             entry.addStory(story);
@@ -177,7 +200,10 @@ public class StoryOperations {
 
         if (!newPublications.isEmpty()) {
             publish(entry, newPublications);
-            if (allowMultiple && entry instanceof Posting posting && posting.getCurrentRevision() != null) {
+            if (
+                allowMultiple && entry instanceof Posting posting && posting.getCurrentRevision() != null
+                && newPublications.stream().anyMatch(p -> !Feed.isDistinct(p.getFeedName()))
+            ) {
                 recommendationLanguageOperations.scan(posting.getNodeId(), posting.getCurrentRevision().getBody());
             }
         }

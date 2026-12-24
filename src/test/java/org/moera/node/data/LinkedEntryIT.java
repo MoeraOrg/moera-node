@@ -25,8 +25,10 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.function.Executable;
 import org.mockito.ArgumentCaptor;
 import org.moera.lib.node.types.PostingInfo;
+import org.moera.lib.node.types.PostingRepublishAttributes;
 import org.moera.lib.node.types.Scope;
 import org.moera.lib.node.types.SharingType;
+import org.moera.lib.node.types.StoryAttributes;
 import org.moera.lib.node.types.StoryInfo;
 import org.moera.lib.node.types.StoryType;
 import org.moera.lib.node.types.principal.AccessCheckers;
@@ -48,6 +50,7 @@ import org.moera.node.liberin.receptor.PostingReceptor;
 import org.moera.node.media.DirectServeOperations;
 import org.moera.node.media.DirectServeOperations.DirectServePath;
 import org.moera.node.media.MediaOperations;
+import org.moera.node.model.ObjectNotFoundFailure;
 import org.moera.node.model.PostingInfoUtil;
 import org.moera.node.notification.send.Direction;
 import org.moera.node.operations.FavorOperations;
@@ -58,11 +61,13 @@ import org.moera.node.operations.LinkedEntryOperations;
 import org.moera.node.operations.MediaAttachmentsProvider;
 import org.moera.node.operations.PostingOperations;
 import org.moera.node.operations.PostingInfoOperations;
+import org.moera.node.operations.RecommendationLanguageOperations;
 import org.moera.node.operations.StoryOperations;
 import org.moera.node.option.Options;
 import org.moera.node.picker.PickerPool;
 import org.moera.node.rest.DeletedPostingController;
 import org.moera.node.rest.FeedController;
+import org.moera.node.rest.PostingController;
 import org.moera.node.rest.StoryController;
 import org.moera.node.task.Jobs;
 import org.moera.node.userlist.SheriffUserListOperations;
@@ -815,6 +820,159 @@ class LinkedEntryIT {
     }
 
     @Test
+    void savedFeedsKeepOnlyTheFirstPublicationPerPostingEvenAcrossRequests() {
+        var context = mock(UniversalContext.class);
+        var publications = publicationOperations(context);
+        var favorites = new StoryAttributes();
+        favorites.setFeedName("favorites");
+        favorites.setRead(true);
+        var later = new StoryAttributes();
+        later.setFeedName("read-later");
+        var timeline = new StoryAttributes();
+        timeline.setFeedName(Feed.TIMELINE);
+        UUID id = transaction.execute(status -> {
+            Posting target = posting(nodeId);
+            publications.publish(target, List.of(favorites, favorites, later, later, timeline, timeline));
+            return target.getId();
+        });
+
+        favorites.setRead(false);
+        transaction.executeWithoutResult(status ->
+            publications.publish(postingRepository.findById(id).orElseThrow(), List.of(favorites, later), true)
+        );
+        transaction.executeWithoutResult(status -> {
+            assertEquals(1, storyRepository.countInFeed(nodeId, "favorites"));
+            assertEquals(1, storyRepository.countInFeed(nodeId, "read-later"));
+            assertEquals(0, storyRepository.countNotRead(nodeId, "favorites"));
+            assertEquals(2, storyRepository.countInFeed(nodeId, Feed.TIMELINE));
+        });
+    }
+
+    private StoryOperations publicationOperations(UniversalContext context) {
+        when(context.nodeId()).thenReturn(nodeId);
+        var publications = new StoryOperations();
+        ReflectionTestUtils.setField(publications, "universalContext", context);
+        ReflectionTestUtils.setField(publications, "entityManager", entityManager);
+        ReflectionTestUtils.setField(publications, "storyRepository", storyRepository);
+        ReflectionTestUtils.setField(publications, "sheriffUserListOperations", mock(SheriffUserListOperations.class));
+        ReflectionTestUtils.setField(
+            publications, "recommendationLanguageOperations", mock(RecommendationLanguageOperations.class)
+        );
+        return publications;
+    }
+
+    @Test
+    void savedFeedAcceptsConcurrentSavesWithoutDuplicatingTheStory() throws Exception {
+        var publications = publicationOperations(mock(UniversalContext.class));
+        UUID id = transaction.execute(status -> posting(nodeId).getId());
+        var saved = new StoryAttributes();
+        saved.setFeedName("favorites");
+        Runnable save = () -> publications.publish(postingRepository.findById(id).orElseThrow(), List.of(saved), true);
+        runOverlappingTransactions(save, save);
+        transaction.executeWithoutResult(status -> assertEquals(1, storyRepository.countInFeed(nodeId, "favorites")));
+    }
+
+    @Test
+    void savedFeedRejectsPostingDeletedWhileWaitingForTheLock() throws Exception {
+        var context = mock(UniversalContext.class);
+        PostingOperations cleanup = cleanupOperations(context);
+        PostingController controller = new PostingController();
+        ReflectionTestUtils.setField(controller, "postingRepository", postingRepository);
+        ReflectionTestUtils.setField(controller, "entityManager", entityManager);
+        ReflectionTestUtils.setField(controller, "requestContext", requestContext);
+        ReflectionTestUtils.setField(controller, "storyOperations", publicationOperations(context));
+        ReflectionTestUtils.setField(controller, "blockedUserOperations", mock(BlockedUserOperations.class));
+        when(requestContext.isAdmin(Scope.UPDATE_FEEDS)).thenReturn(true);
+        var saved = new StoryAttributes();
+        saved.setFeedName("favorites");
+        var attributes = new PostingRepublishAttributes();
+        attributes.setPublications(List.of(saved));
+        UUID id = pickedPosting();
+
+        runOverlappingTransactions(
+            () -> cleanup.deletePickedPosting(postingRepository.findById(id).orElseThrow()),
+            () -> assertThrows(ObjectNotFoundFailure.class, () -> controller.republish(id.toString(), attributes))
+        );
+        transaction.executeWithoutResult(status -> assertEquals(0, storyRepository.countInFeed(nodeId, "favorites")));
+    }
+
+    private UUID pickedPosting() {
+        return transaction.execute(status -> {
+            Posting target = posting(nodeId);
+            target.setReceiverName("remote_0");
+            target.setReceiverEntryId("original");
+            target.setViewPrincipal(Principal.PUBLIC);
+            return target.getId();
+        });
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"favorites", "read-later"})
+    void savedPostingSurvivesOriginalDeletionAfterSaveCommits(String feedName) {
+        PostingOperations cleanup = cleanupOperations(mock(UniversalContext.class));
+        UUID id = pickedPosting();
+        transaction.executeWithoutResult(status -> story(postingRepository.findById(id).orElseThrow(), feedName, 1));
+
+        transaction.executeWithoutResult(status ->
+            cleanup.deletePickedPosting(postingRepository.findById(id).orElseThrow())
+        );
+
+        assertSavedPostingRetained(id, feedName);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"favorites", "read-later"})
+    void savedPostingSurvivesConcurrentOriginalDeletionAndCleanup(String feedName) throws Exception {
+        var context = mock(UniversalContext.class);
+        PostingOperations cleanup = cleanupOperations(context);
+        var publications = publicationOperations(context);
+        UUID id = pickedPosting();
+        var saved = new StoryAttributes();
+        saved.setFeedName(feedName);
+
+        runOverlappingTransactions(
+            () -> publications.publish(postingRepository.findById(id).orElseThrow(), List.of(saved), true),
+            () -> cleanup.deletePickedPosting(postingRepository.findById(id).orElseThrow())
+        );
+
+        cleanup.purgeUnlinked();
+        assertSavedPostingRetained(id, feedName);
+    }
+
+    private void assertSavedPostingRetained(UUID id, String feedName) {
+        transaction.executeWithoutResult(status -> {
+            Posting retained = postingRepository.findByNodeIdAndId(nodeId, id).orElseThrow();
+            assertEquals(Principal.ADMIN, retained.getViewPrincipal());
+            assertNotNull(retained.getReceiverDeletedAt());
+            assertNull(retained.getDeadline());
+            assertEquals("{\"text\":\"posting\"}", retained.getCurrentRevision().getBody());
+            assertEquals(
+                1, storyRepository.countByFeedAndTypeAndEntryId(nodeId, feedName, StoryType.POSTING_ADDED, id)
+            );
+        });
+    }
+
+    private void runOverlappingTransactions(Runnable first, Runnable second) throws Exception {
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            var pending = transaction.execute(status -> {
+                first.run();
+                var task = executor.submit(() -> transaction.executeWithoutResult(other -> second.run()));
+                await().pollInSameThread().atMost(Duration.ofSeconds(10)).until(() ->
+                    task.isDone() || anotherTransactionIsWaiting()
+                );
+                return task;
+            });
+            pending.get(10, TimeUnit.SECONDS);
+        }
+    }
+
+    private boolean anotherTransactionIsWaiting() {
+        return (boolean) entityManager.createNativeQuery(
+            "select exists(select 1 from pg_locks where not granted and pg_backend_pid() = any(pg_blocking_pids(pid)))"
+        ).getSingleResult();
+    }
+
+    @Test
     void periodicCleanupKeepsPostingWhenAConcurrentStoryInsertionCommits() throws Exception {
         UUID targetId = transaction.execute(status -> posting(nodeId).getId());
         UniversalContext context = mock(UniversalContext.class);
@@ -827,10 +985,7 @@ class LinkedEntryIT {
                 var task = executor.submit(cleanup::purgeUnlinked);
                 // Commit the new reference once cleanup has reached this transaction's row lock.
                 await().pollInSameThread().atMost(Duration.ofSeconds(10)).until(() ->
-                    task.isDone() || (boolean) entityManager.createNativeQuery(
-                        "select exists(select 1 from pg_locks where not granted"
-                        + " and pg_backend_pid() = any(pg_blocking_pids(pid)))"
-                    ).getSingleResult()
+                    task.isDone() || anotherTransactionIsWaiting()
                 );
                 return task;
             });
@@ -942,6 +1097,7 @@ class LinkedEntryIT {
         ReflectionTestUtils.setField(storyOperations, "universalContext", cleanupContext);
         ReflectionTestUtils.setField(storyOperations, "storyRepository", storyRepository);
         PostingOperations postingOperations = new PostingOperations();
+        ReflectionTestUtils.setField(postingOperations, "entityManager", entityManager);
         ReflectionTestUtils.setField(postingOperations, "requestCounter", mock(RequestCounter.class));
         ReflectionTestUtils.setField(postingOperations, "universalContext", cleanupContext);
         ReflectionTestUtils.setField(postingOperations, "domains", domains);
@@ -1041,6 +1197,7 @@ class LinkedEntryIT {
         ReflectionTestUtils.setField(storyOperations, "universalContext", context);
         ReflectionTestUtils.setField(storyOperations, "storyRepository", storyRepository);
         var postingOperations = new PostingOperations();
+        ReflectionTestUtils.setField(postingOperations, "entityManager", entityManager);
         ReflectionTestUtils.setField(postingOperations, "universalContext", context);
         ReflectionTestUtils.setField(postingOperations, "postingRepository", postingRepository);
         ReflectionTestUtils.setField(postingOperations, "linkedEntryRepository", linkedEntryRepository);

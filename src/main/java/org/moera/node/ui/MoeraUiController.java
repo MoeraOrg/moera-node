@@ -83,6 +83,12 @@ public class MoeraUiController {
         return openClient("Top 50", model);
     }
 
+    @RequestMapping(method = {RequestMethod.GET, RequestMethod.HEAD}, path = "/favorites", produces = "text/html")
+    @VirtualPage(immediateHead = true)
+    public String favorites(Model model) {
+        return openClient("Favorites", model);
+    }
+
     @RequestMapping(method = {RequestMethod.GET, RequestMethod.HEAD}, path = "/grant", produces = "text/html")
     @VirtualPage(immediateHead = true)
     public String grant(Model model) {
@@ -174,6 +180,12 @@ public class MoeraUiController {
 
         return "redirect:"
             + UniversalLocation.redirectTo(requestContext.nodeName(), null, "/profile/email-verified", null, null);
+    }
+
+    @RequestMapping(method = {RequestMethod.GET, RequestMethod.HEAD}, path = "/read-later", produces = "text/html")
+    @VirtualPage(immediateHead = true)
+    public String readLater(Model model) {
+        return openClient("Read Later", model);
     }
 
     @RequestMapping(

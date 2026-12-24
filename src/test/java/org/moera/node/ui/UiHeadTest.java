@@ -93,7 +93,8 @@ class UiHeadTest {
     @ParameterizedTest
     @ValueSource(strings = {
         "/timeline", "/timeline?before=12", "/profile", "/people/subscribers", "/people/subscriptions",
-        "/moera/settings", "/moera/settings/profile", "/moera/people/friends", "/moera/complaints/1"
+        "/moera/settings", "/moera/settings/profile", "/moera/people/friends", "/moera/complaints/1",
+        "/moera/favorites", "/moera/read-later"
     })
     void htmlPagesSkipModelAndView(String path) throws Exception {
         when(requestContext.isAutoClient()).thenThrow(new PageNotFoundException());

@@ -22,6 +22,7 @@ import org.moera.node.auth.Admin;
 import org.moera.node.auth.AuthenticationException;
 import org.moera.node.auth.UserBlockedException;
 import org.moera.node.data.FavorType;
+import org.moera.node.data.Feed;
 import org.moera.node.data.OwnPosting;
 import org.moera.node.data.OwnPostingRepository;
 import org.moera.node.data.Pick;
@@ -230,7 +231,10 @@ public class RemotePostingController {
             pick.setRemotePostingId(id);
             pick.setFeedName(publication.getFeedName());
             pick.setPublishAt(Util.toTimestamp(publication.getPublishAt()));
-            pick.setRecommended(false);
+            if (!Feed.isDistinct(publication.getFeedName())) {
+                pick.setRecommended(false);
+                pick.setAllowMultiple(true);
+            }
             pick.setPinned(Boolean.TRUE.equals(publication.getPinned()));
             pick.setViewed(Boolean.TRUE.equals(publication.getViewed()));
             pick.setRead(Boolean.TRUE.equals(publication.getRead()));
@@ -241,7 +245,6 @@ public class RemotePostingController {
             pick.setStoryViewPrincipal(
                 StoryOperations.getView(publication.getOperations(), Principal.UNSET)
             );
-            pick.setAllowMultiple(true);
             pickerPool.pickAfterCommit(pick);
         }
 

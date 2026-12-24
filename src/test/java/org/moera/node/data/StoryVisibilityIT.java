@@ -116,6 +116,25 @@ class StoryVisibilityIT {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"favorites", "read-later"})
+    void savedPostingsAreOnlyListedForTheAdministrator(String feedName) {
+        transaction.executeWithoutResult(status -> {
+            status.setRollbackOnly();
+            Story story = story(posting(true, "public"), feedName, StoryType.POSTING_ADDED, "unset", 1);
+            entityManager.flush();
+            entityManager.clear();
+
+            assertThrows(ObjectNotFoundFailure.class, () -> feedController.getStories(feedName, null, null, 10));
+            assertThrows(ObjectNotFoundFailure.class, () -> storyController.get(story.getId().toString()));
+
+            client(null, true, false, null);
+            var slice = feedController.getStories(feedName, null, null, 10);
+            assertEquals(1, slice.getStories().size());
+            assertEquals(story.getId().toString(), slice.getStories().getFirst().getId());
+        });
+    }
+
+    @ParameterizedTest
     @CsvSource({
         "unset, public, , false, false, , true, true",
         "unset, private, , false, false, , false, false",

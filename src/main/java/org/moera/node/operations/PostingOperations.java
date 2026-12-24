@@ -18,6 +18,9 @@ import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import jakarta.inject.Inject;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
+import jakarta.persistence.PersistenceContext;
 
 import org.moera.lib.crypto.CryptoUtil;
 import org.moera.lib.node.types.BodyFormat;
@@ -113,6 +116,10 @@ public class PostingOperations {
 
     @Inject
     private Transaction tx;
+
+    @Inject
+    @PersistenceContext
+    private EntityManager entityManager;
 
     private Posting buildNewPosting(String ownerName) {
         Posting posting = new Posting();
@@ -415,9 +422,12 @@ public class PostingOperations {
     }
 
     public void deletePickedPosting(Posting posting) {
+        // Wait for any concurrent save to commit before checking feed membership.
+        entityManager.lock(posting, LockModeType.PESSIMISTIC_WRITE);
         EntryRevision latest = posting.getCurrentRevision();
         if (
             universalContext.getOptions().getBool("posting.picked.hide-on-delete")
+            || storyOperations.isInSaved(posting)
             || universalContext.getOptions().getBool("posting.referenced.hide-on-delete")
                 && linkedEntryRepository.countByLinkedEntryId(posting.getId()) > 0
         ) {

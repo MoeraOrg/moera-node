@@ -13,6 +13,15 @@ ordering, and deletion. Feed identity is fixed at creation. Viewing permission a
 to the story independently of the entry. A picked posting's publications retain remote node/posting identity even when
 access control omits the embedded posting. Picks preserve publication intent across retries and redirects.
 
+The private [feeds](../../src/main/java/org/moera/node/data/Feed.java) `favorites` and `read-later` can each hold
+a posting once. Saving locks the posting before checking membership, so a retry
+preserves the first story, its position and its read state. A [unique index][distinct-index] enforces this per feed.
+Saved stories never expire. They keep a [local copy](persistence.md#references-and-sharings) even after the remote
+original disappears. Removing a save affects only that feed. Explicit local deletion of the posting removes all
+its publications.
+
+[distinct-index]: ../../src/main/resources/db/migration/V340__distinct_postings.sql
+
 ## Visibility
 
 An `unset` story principal derives visibility from its entry; an explicit principal controls the story independently.

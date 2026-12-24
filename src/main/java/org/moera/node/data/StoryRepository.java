@@ -71,6 +71,15 @@ public interface StoryRepository extends JpaRepository<Story, UUID>, QuerydslPre
     int countByFeedAndTypeAndEntryId(UUID nodeId, String feedName, StoryType storyType, UUID entryId);
 
     @Query("""
+        select s.feedName
+        from Story s
+        where s.nodeId = ?1 and s.entry.id = ?2 and s.storyType = ?3 and s.feedName in ?4
+        """)
+    Set<String> findFeedNamesByEntryAndStoryType(
+        UUID nodeId, UUID entryId, StoryType storyType, Collection<String> feedNames
+    );
+
+    @Query("""
         select count(*)
         from Story s
         where s.nodeId = ?1 and s.parent is not null and s.storyType = ?2 and s.entry.id = ?3

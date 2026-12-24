@@ -3,25 +3,37 @@ package org.moera.node.rest;
 import java.util.List;
 import java.util.UUID;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.moera.lib.node.types.Scope;
 import org.moera.lib.node.types.StoryType;
-import org.moera.lib.node.types.principal.Principal;
+import org.moera.node.auth.AuthenticationInterceptor;
+import org.moera.node.auth.AuthenticationManager;
+import org.moera.node.config.Config;
 import org.moera.node.data.Feed;
 import org.moera.node.data.Story;
 import org.moera.node.data.StoryRepository;
-import org.moera.node.global.RequestContext;
+import org.moera.node.global.RequestContextImpl;
 import org.moera.node.operations.EntryOperations;
 import org.moera.node.operations.PostingInfoOperations;
+import org.moera.node.operations.StoryOperations;
+import org.moera.node.option.Options;
+import org.springframework.context.support.StaticMessageSource;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import tools.jackson.databind.ObjectMapper;
 
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -30,11 +42,20 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class StoryControllerExternalSourceTest {
 
+    private final UUID nodeId = UUID.randomUUID();
+    private final RequestContextImpl requestContext = new RequestContextImpl();
+
     @Mock
-    private RequestContext requestContext;
+    private Options options;
+
+    @Mock
+    private AuthenticationManager authenticationManager;
 
     @Mock
     private StoryRepository storyRepository;
+
+    @Mock
+    private StoryOperations storyOperations;
 
     @Mock
     private EntryOperations entryOperations;
@@ -45,11 +66,52 @@ class StoryControllerExternalSourceTest {
     @InjectMocks
     private final StoryController storyController = new StoryController();
 
-    private final MockMvc mvc = MockMvcBuilders.standaloneSetup(storyController).build();
+    @InjectMocks
+    private final AuthenticationInterceptor interceptor = new AuthenticationInterceptor();
+
+    private final MockMvc mvc = MockMvcBuilders.standaloneSetup(storyController).addInterceptors(interceptor).build();
+
+    @BeforeEach
+    void setUp() {
+        when(options.nodeId()).thenReturn(nodeId);
+        requestContext.setOptions(options);
+        requestContext.setAdminScope(Scope.VIEW_CONTENT.getMask() | Scope.VIEW_FEEDS.getMask());
+        var config = new Config();
+        config.setRootSecret("unused-test-root-secret");
+        var messages = new StaticMessageSource();
+        messages.setUseCodeAsDefaultMessage(true);
+        ReflectionTestUtils.setField(interceptor, "config", config);
+        ReflectionTestUtils.setField(interceptor, "messageSource", messages);
+        ReflectionTestUtils.setField(interceptor, "objectMapper", new ObjectMapper());
+        ReflectionTestUtils.setField(interceptor, "requestContext", requestContext);
+        ReflectionTestUtils.setField(storyController, "requestContext", requestContext);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Scope.class, names = {"NONE", "VIEW_CONTENT", "VIEW_FEEDS"})
+    void externalSourceLookupRejectsIncompleteScopeBeforeReadingStories(Scope granted) throws Exception {
+        requestContext.setAdminScope(granted.getMask());
+
+        mvc.perform(get("/moera/api/stories").param("external", "https://source.example/story"))
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.errorCode").value("authentication.required"));
+        verifyNoInteractions(storyRepository);
+    }
+
+    @Test
+    void deletingStoriesStillRequiresOnlyUpdateFeeds() throws Exception {
+        String postingId = UUID.randomUUID().toString();
+        mvc.perform(delete("/moera/api/stories").param("postingid", postingId))
+            .andExpect(status().isForbidden());
+        verifyNoInteractions(storyOperations);
+
+        requestContext.setAdminScope(Scope.UPDATE_FEEDS.getMask());
+        mvc.perform(delete("/moera/api/stories").param("postingid", postingId))
+            .andExpect(status().isOk());
+    }
 
     @Test
     void getByExternalSourceReturnsAllMatchingStoriesWithProtectedMetadata() throws Exception {
-        UUID nodeId = UUID.randomUUID();
         String external = "https://source.example/story?item=1&lang=ru";
         Story first = new Story(UUID.randomUUID(), nodeId, StoryType.SUBSCRIBER_ADDED);
         first.setFeedName(Feed.INSTANT);
@@ -62,9 +124,6 @@ class StoryControllerExternalSourceTest {
         second.setMoment(41L);
         second.setRemoteNodeName("bob");
         second.setExternalSourceUri(new String[]{external});
-        when(requestContext.nodeId()).thenReturn(nodeId);
-        when(requestContext.isPrincipal(Principal.ADMIN, Scope.VIEW_FEEDS)).thenReturn(false);
-        when(requestContext.isPrincipal(Principal.ADMIN, Scope.VIEW_CONTENT)).thenReturn(true);
         when(storyRepository.findByExternalSourceUri(nodeId, external)).thenReturn(List.of(first, second));
 
         mvc.perform(get("/moera/api/stories").param("external", external))
@@ -74,16 +133,14 @@ class StoryControllerExternalSourceTest {
             .andExpect(jsonPath("$[0].remoteNodeName").value("alice"))
             .andExpect(jsonPath("$[0].externalSourceUri[0]").value(external))
             .andExpect(jsonPath("$[0].externalSourceUri[1]").value("https://other.example/story"))
-            .andExpect(jsonPath("$[0].viewed").doesNotExist())
+            .andExpect(jsonPath("$[0].viewed").value(true))
             .andExpect(jsonPath("$[1].id").value(second.getId().toString()))
             .andExpect(jsonPath("$[1].remoteNodeName").value("bob"));
     }
 
     @Test
     void getByExternalSourceReturnsAnEmptyArrayWhenNoStoriesMatch() throws Exception {
-        UUID nodeId = UUID.randomUUID();
         String external = "https://source.example/missing";
-        when(requestContext.nodeId()).thenReturn(nodeId);
         when(storyRepository.findByExternalSourceUri(nodeId, external)).thenReturn(List.of());
 
         mvc.perform(get("/moera/api/stories").param("external", external))
