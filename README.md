@@ -86,12 +86,11 @@ connect as your operating system user.
 
 ```sh
 createdb -h localhost moera_node_test &&
-  mvn -Dtest='*IT' -Dsurefire.runOrder=alphabetical \
+  mvn -Dtest='*IT' \
     -Dmoera.test.database=jdbc:postgresql://localhost/moera_node_test test
 ```
 
-Alphabetical order runs `TokenHashingIT` first, while the database is still
-empty. Without `moera.test.database`, JUnit skips the integration tests.
+Without `moera.test.database`, JUnit skips the integration tests.
 Discard the test database after the run.
 
 [1]: https://github.com/MoeraOrg/moera-naming
