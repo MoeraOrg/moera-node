@@ -209,12 +209,16 @@ class EntryIdempotencyIT {
             setField(controller, "mediaOperations", media);
             setField(controller, "entryOperations", entries);
             setField(controller, "blockedUserOperations", mock(BlockedUserOperations.class));
-            setField(controller, "feedOperations", mock(FeedOperations.class));
         }
         var info = mock(PostingInfoOperations.class);
+        setField(info, "requestContext", request);
+        setField(info, "storyRepository", repositories.getRepository(StoryRepository.class));
+        setField(info, "feedOperations", mock(FeedOperations.class));
+        when(info.visiblePostingStories(any())).thenCallRealMethod();
         when(info.withLinkedPostings(any())).thenAnswer(returnsFirstArg());
         setField(postings, "postingInfoOperations", info);
         setField(postings, "postingOperations", postingOperations);
+        setField(comments, "feedOperations", mock(FeedOperations.class));
         setField(comments, "commentOperations", commentOperations);
         setField(comments, "commentRepository", commentRepository);
         setField(comments, "favorOperations", mock(FavorOperations.class));

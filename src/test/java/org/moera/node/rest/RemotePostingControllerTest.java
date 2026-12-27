@@ -2,6 +2,8 @@ package org.moera.node.rest;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -13,6 +15,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.moera.lib.node.types.BlockedOperation;
+import org.moera.lib.node.types.PostingInfo;
 import org.moera.lib.node.types.RemotePostingRepublishAttributes;
 import org.moera.lib.node.types.PostingSourceText;
 import org.moera.lib.node.types.Result;
@@ -24,14 +27,20 @@ import org.moera.lib.node.types.principal.Principal;
 import org.moera.lib.node.types.validate.ValidationFailure;
 import org.moera.node.auth.AuthenticationException;
 import org.moera.node.auth.UserBlockedException;
+import org.moera.node.data.EntryRevision;
 import org.moera.node.data.Pick;
+import org.moera.node.data.Posting;
+import org.moera.node.data.PostingRepository;
 import org.moera.node.global.RequestContext;
 import org.moera.node.media.MediaOperations;
+import org.moera.node.model.ObjectNotFoundFailure;
 import org.moera.node.operations.BlockedUserOperations;
+import org.moera.node.operations.PostingInfoOperations;
 import org.moera.node.option.Options;
 import org.moera.node.picker.PickerPool;
 import org.moera.node.task.Jobs;
 import org.moera.node.util.Transaction;
+import org.moera.node.util.Util;
 import org.springframework.http.HttpHeaders;
 
 import static org.moera.node.util.MediaTransactionTestSupport.transaction;
@@ -59,6 +68,12 @@ class RemotePostingControllerTest {
     private PickerPool pickerPool;
 
     @Mock
+    private PostingRepository postingRepository;
+
+    @Mock
+    private PostingInfoOperations postingInfoOperations;
+
+    @Mock
     private MediaOperations mediaOperations;
 
     @Mock
@@ -66,6 +81,41 @@ class RemotePostingControllerTest {
 
     @InjectMocks
     private RemotePostingController remotePostingController;
+
+    @Test
+    void cachedPostingLookupKeepsTheLocalCopyAfterTheOriginalWasDeleted() {
+        UUID nodeId = UUID.randomUUID();
+        when(requestContext.nodeId()).thenReturn(nodeId);
+        var posting = new Posting();
+        posting.setCurrentRevision(new EntryRevision());
+        posting.setReceiverDeletedAt(Util.now());
+        when(postingRepository.findByReceiverId(nodeId, "remote_0", "original")).thenReturn(Optional.of(posting));
+        var info = new PostingInfo();
+        when(postingInfoOperations.buildForClient(posting, false)).thenReturn(info);
+
+        Assertions.assertSame(info, remotePostingController.getCached("remote_0", "original"));
+        verifyNoInteractions(pickerPool);
+    }
+
+    @Test
+    void cachedPostingLookupIgnoresMissingAndLocallyDeletedCopies() {
+        UUID nodeId = UUID.randomUUID();
+        when(requestContext.nodeId()).thenReturn(nodeId);
+        var deleted = new Posting();
+        deleted.setCurrentRevision(new EntryRevision());
+        deleted.setDeletedAt(Util.now());
+        when(postingRepository.findByReceiverId(nodeId, "remote_0", "missing")).thenReturn(Optional.empty());
+        when(postingRepository.findByReceiverId(nodeId, "remote_0", "deleted")).thenReturn(Optional.of(deleted));
+
+        for (String id : List.of("missing", "deleted")) {
+            var failure = Assertions.assertThrows(
+                ObjectNotFoundFailure.class,
+                () -> remotePostingController.getCached("remote_0", id)
+            );
+            Assertions.assertEquals("posting.not-found", failure.getErrorCode());
+        }
+        verifyNoInteractions(postingInfoOperations, pickerPool);
+    }
 
     @ParameterizedTest
     @ValueSource(booleans = {true, false})

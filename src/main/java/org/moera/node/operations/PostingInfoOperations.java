@@ -26,10 +26,12 @@ import org.moera.node.data.OwnReactionRepository;
 import org.moera.node.data.Posting;
 import org.moera.node.data.PostingRepository;
 import org.moera.node.data.ReactionRepository;
+import org.moera.node.data.Story;
 import org.moera.node.data.StoryRepository;
 import org.moera.node.global.RequestContext;
 import org.moera.node.media.DirectServeOperations;
 import org.moera.node.model.ClientReactionInfoUtil;
+import org.moera.node.model.ObjectNotFoundFailure;
 import org.moera.node.model.PostingInfoUtil;
 import org.moera.node.model.RemotePostingOrNodeUtil;
 import org.moera.node.userlist.SheriffUserListOperations;
@@ -55,6 +57,9 @@ public class PostingInfoOperations {
     private EntryOperations entryOperations;
 
     @Inject
+    private FeedOperations feedOperations;
+
+    @Inject
     private DirectServeOperations directServeOperations;
 
     @Inject
@@ -71,6 +76,30 @@ public class PostingInfoOperations {
 
     @Inject
     private SheriffUserListOperations sheriffUserListOperations;
+
+    public List<Story> visiblePostingStories(Posting posting) {
+        List<Story> stories = storyRepository.findByEntryId(requestContext.nodeId(), posting.getId());
+        if (
+            !requestContext.isPrincipal(posting.getViewE(), Scope.VIEW_CONTENT)
+            && !feedOperations.isSheriffAllowed(stories, posting.getViewE())
+        ) {
+            throw new ObjectNotFoundFailure("posting.not-found");
+        }
+        return stories;
+    }
+
+    public PostingInfo buildForClient(Posting posting, boolean includeSource) {
+        PostingInfo info = PostingInfoUtil.build(
+            posting,
+            visiblePostingStories(posting),
+            entryOperations,
+            includeSource,
+            requestContext,
+            requestContext.getOptions(),
+            directServeOperations
+        );
+        return withLinkedPostings(withClientInfo(info));
+    }
 
     public PostingInfo withLinkedPostings(PostingInfo postingInfo) {
         fillLinkedPostings(List.of(postingInfo));

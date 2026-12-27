@@ -68,6 +68,7 @@ import org.moera.node.picker.PickerPool;
 import org.moera.node.rest.DeletedPostingController;
 import org.moera.node.rest.FeedController;
 import org.moera.node.rest.PostingController;
+import org.moera.node.rest.RemotePostingController;
 import org.moera.node.rest.StoryController;
 import org.moera.node.task.Jobs;
 import org.moera.node.userlist.SheriffUserListOperations;
@@ -903,6 +904,39 @@ class LinkedEntryIT {
             target.setReceiverEntryId("original");
             target.setViewPrincipal(Principal.PUBLIC);
             return target.getId();
+        });
+    }
+
+    @Test
+    void cachedPostingLookupReturnsOnlyTheLocalCopyWithItsLinksAndVisibleFeeds() {
+        var controller = new RemotePostingController();
+        ReflectionTestUtils.setField(controller, "requestContext", requestContext);
+        ReflectionTestUtils.setField(controller, "postingRepository", postingRepository);
+        ReflectionTestUtils.setField(controller, "postingInfoOperations", postingInfoOperations);
+        UUID id = pickedPosting();
+        UUID linkedId = transaction.execute(status -> {
+            Posting copy = postingRepository.findById(id).orElseThrow();
+            story(copy, Feed.FAVORITES, 1);
+            Posting target = posting(nodeId);
+            link(copy, target);
+            return target.getId();
+        });
+
+        transaction.executeWithoutResult(status -> {
+            assertThrows(ObjectNotFoundFailure.class, () -> controller.getCached("other_0", "original"));
+            PostingInfo info = controller.getCached("remote_0", "original");
+            assertEquals(id.toString(), info.getId());
+            assertEquals("remote_0", info.getReceiverName());
+            assertEquals("original", info.getReceiverPostingId());
+            assertEquals("posting", info.getBody().getText());
+            assertEquals(linkedId.toString(), info.getLinkedPostings().getFirst().getId());
+            assertNull(info.getFeedReferences());
+        });
+        doAnswer(invocation -> AccessCheckers.ADMIN.isPrincipal(invocation.getArgument(0), invocation.getArgument(1)))
+            .when(requestContext).isPrincipal(any(), any());
+        transaction.executeWithoutResult(status -> {
+            PostingInfo info = controller.getCached("remote_0", "original");
+            assertEquals(Feed.FAVORITES, info.getFeedReferences().getFirst().getFeedName());
         });
     }
 

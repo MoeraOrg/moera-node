@@ -57,7 +57,6 @@ import org.moera.node.model.PostingInfoUtil;
 import org.moera.node.model.PostingTextUtil;
 import org.moera.node.operations.BlockedUserOperations;
 import org.moera.node.operations.EntryOperations;
-import org.moera.node.operations.FeedOperations;
 import org.moera.node.operations.MediaAttachmentsProvider;
 import org.moera.node.operations.OperationsValidator;
 import org.moera.node.operations.PostingOperations;
@@ -131,9 +130,6 @@ public class PostingController {
     private BlockedUserOperations blockedUserOperations;
 
     @Inject
-    private FeedOperations feedOperations;
-
-    @Inject
     private MediaManager mediaManager;
 
     @Inject
@@ -184,7 +180,7 @@ public class PostingController {
                     .orElseThrow(() -> new ObjectNotFoundFailure("posting.not-found"));
                 return postingResponse(
                     posting,
-                    visiblePostingStories(posting),
+                    postingInfoOperations.visiblePostingStories(posting),
                     MediaAttachmentsProvider.database(entryAttachmentRepository, directServeOperations),
                     HttpStatus.OK
                 );
@@ -517,30 +513,7 @@ public class PostingController {
         UUID postingId = Util.uuid(id).orElseThrow(() -> new ObjectNotFoundFailure("posting.not-found"));
         Posting posting = postingRepository.findFullByNodeIdAndId(requestContext.nodeId(), postingId)
             .orElseThrow(() -> new ObjectNotFoundFailure("posting.not-found"));
-        List<Story> stories = visiblePostingStories(posting);
-
-        return postingInfoOperations.withLinkedPostings(postingInfoOperations.withClientInfo(
-            PostingInfoUtil.build(
-                posting,
-                stories,
-                entryOperations,
-                includeSet.contains("source"),
-                requestContext,
-                requestContext.getOptions(),
-                directServeOperations
-            )
-        ));
-    }
-
-    private List<Story> visiblePostingStories(Posting posting) {
-        List<Story> stories = storyRepository.findByEntryId(requestContext.nodeId(), posting.getId());
-        if (
-            !requestContext.isPrincipal(posting.getViewE(), Scope.VIEW_CONTENT)
-            && !feedOperations.isSheriffAllowed(stories, posting.getViewE())
-        ) {
-            throw new ObjectNotFoundFailure("posting.not-found");
-        }
-        return stories;
+        return postingInfoOperations.buildForClient(posting, includeSet.contains("source"));
     }
 
     @DeleteMapping("/{id}")

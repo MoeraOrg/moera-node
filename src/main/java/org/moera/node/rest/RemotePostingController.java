@@ -8,6 +8,7 @@ import jakarta.transaction.Transactional;
 
 import org.moera.lib.node.types.AsyncOperationCreated;
 import org.moera.lib.node.types.BlockedOperation;
+import org.moera.lib.node.types.PostingInfo;
 import org.moera.lib.node.types.RemotePostingRepublishAttributes;
 import org.moera.lib.node.types.PostingSourceText;
 import org.moera.lib.node.types.Result;
@@ -26,6 +27,7 @@ import org.moera.node.data.Feed;
 import org.moera.node.data.OwnPosting;
 import org.moera.node.data.OwnPostingRepository;
 import org.moera.node.data.Pick;
+import org.moera.node.data.PostingRepository;
 import org.moera.node.data.RemotePostingVerification;
 import org.moera.node.data.RemotePostingVerificationRepository;
 import org.moera.node.global.ApiController;
@@ -35,9 +37,11 @@ import org.moera.node.global.RequestContext;
 import org.moera.node.liberin.model.RemotePostingUpdatedLiberin;
 import org.moera.node.media.MediaOperations;
 import org.moera.node.model.AsyncOperationCreatedUtil;
+import org.moera.node.model.ObjectNotFoundFailure;
 import org.moera.node.model.StoryAttributesUtil;
 import org.moera.node.operations.BlockedUserOperations;
 import org.moera.node.operations.FavorOperations;
+import org.moera.node.operations.PostingInfoOperations;
 import org.moera.node.picker.PickerPool;
 import org.moera.node.rest.task.RemotePostingPostJob;
 import org.moera.node.rest.task.verification.RemotePostingVerifyTask;
@@ -51,6 +55,7 @@ import org.springframework.core.task.TaskExecutor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.util.ObjectUtils;
 import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -70,6 +75,12 @@ public class RemotePostingController {
 
     @Inject
     private OwnPostingRepository ownPostingRepository;
+
+    @Inject
+    private PostingRepository postingRepository;
+
+    @Inject
+    private PostingInfoOperations postingInfoOperations;
 
     @Inject
     private RemotePostingVerificationRepository remotePostingVerificationRepository;
@@ -187,6 +198,22 @@ public class RemotePostingController {
         }
 
         return Result.OK;
+    }
+
+    @GetMapping("/{id}/cached")
+    @Admin(Scope.VIEW_CONTENT)
+    @Transactional
+    public PostingInfo getCached(@PathVariable String nodeName, @PathVariable String id) {
+        log.info(
+            "GET /nodes/{nodeName}/postings/{id}/cached (nodeName = {}, id = {})",
+            LogUtil.format(nodeName),
+            LogUtil.format(id)
+        );
+
+        var posting = postingRepository.findByReceiverId(requestContext.nodeId(), nodeName, id)
+            .filter(p -> p.getDeletedAt() == null && p.getCurrentRevision() != null)
+            .orElseThrow(() -> new ObjectNotFoundFailure("posting.not-found"));
+        return postingInfoOperations.buildForClient(posting, false);
     }
 
     @PostMapping("/{id}/republish")
