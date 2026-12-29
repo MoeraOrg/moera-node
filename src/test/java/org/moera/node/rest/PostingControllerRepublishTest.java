@@ -29,6 +29,7 @@ import org.moera.node.data.Posting;
 import org.moera.node.data.PostingRepository;
 import org.moera.node.global.RequestContext;
 import org.moera.node.liberin.model.PostingUpdatedLiberin;
+import org.moera.node.media.MediaOperations;
 import org.moera.node.model.ObjectNotFoundFailure;
 import org.moera.node.operations.BlockedUserOperations;
 import org.moera.node.operations.StoryOperations;
@@ -54,6 +55,9 @@ class PostingControllerRepublishTest {
 
     @Mock
     private StoryOperations storyOperations;
+
+    @Mock
+    private MediaOperations mediaOperations;
 
     @Mock
     private BlockedUserOperations blockedUserOperations;
@@ -83,6 +87,24 @@ class PostingControllerRepublishTest {
         order.verify(storyOperations).publish(posting, attributes.getPublications(), true);
     }
 
+    @Test
+    void adminCanMakeAnotherAuthorsPostingPrivateWithoutAddingStories() {
+        Posting posting = posting();
+        posting.setOwnerName("alice_0");
+        when(postingRepository.findByNodeIdAndIdForUpdate(any(), eq(POSTING_ID))).thenReturn(Optional.of(posting));
+        when(requestContext.isPrincipal(posting.getViewE(), Scope.VIEW_CONTENT)).thenReturn(true);
+        when(requestContext.isAdmin(Scope.UPDATE_POST)).thenReturn(true);
+        PostingRepublishAttributes attributes = new PostingRepublishAttributes();
+        attributes.setPostingView(Principal.PRIVATE);
+        attributes.setPublications(List.of());
+
+        Assertions.assertSame(Result.OK, postingController.republish(POSTING_ID.toString(), attributes));
+
+        Assertions.assertEquals(Principal.PRIVATE, posting.getViewPrincipal());
+        verify(mediaOperations).updatePermissions(posting);
+        verify(storyOperations).publish(posting, List.of(), true);
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void unchangedVisibilityOnlyRequiresFeedPermission(boolean explicitView) {
@@ -96,6 +118,7 @@ class PostingControllerRepublishTest {
         postingController.republish(POSTING_ID.toString(), attributes);
 
         Assertions.assertEquals(Principal.PUBLIC, posting.getViewPrincipal());
+        verifyNoInteractions(mediaOperations);
         verify(requestContext, never()).send(any());
         verify(storyOperations).publish(posting, attributes.getPublications(), true);
     }

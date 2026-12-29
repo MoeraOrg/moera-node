@@ -351,6 +351,7 @@ public class PostingController {
             Principal latestView = posting.getViewE();
             posting.setViewPrincipal(attributes.getPostingView());
             posting.setEditedAt(Util.now());
+            mediaOperations.updatePermissions(posting);
             requestContext.send(new PostingUpdatedLiberin(posting, posting.getCurrentRevision(), latestView));
         }
         storyOperations.publish(posting, attributes.getPublications(), true);
