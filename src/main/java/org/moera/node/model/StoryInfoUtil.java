@@ -3,8 +3,9 @@ package org.moera.node.model;
 import java.util.List;
 import java.util.function.Function;
 
-import org.moera.lib.node.types.Scope;
 import org.moera.lib.node.types.PostingInfo;
+import org.moera.lib.node.types.ReadLaterInfo;
+import org.moera.lib.node.types.Scope;
 import org.moera.lib.node.types.StoryInfo;
 import org.moera.lib.node.types.StoryOperations;
 import org.moera.lib.node.types.StorySummaryData;
@@ -29,6 +30,15 @@ public class StoryInfoUtil {
             info.setViewed(story.isViewed());
             info.setRead(story.isRead());
             info.setSatisfied(story.isSatisfied());
+            if (story.getReadLaterSavedAt() != null) {
+                var readLater = new ReadLaterInfo();
+                if (story.getReadLaterStoryId() != null) {
+                    readLater.setStoryId(story.getReadLaterStoryId().toString());
+                    readLater.setMoment(story.getReadLaterMoment());
+                }
+                readLater.setSavedAt(Util.toEpochSecond(story.getReadLaterSavedAt()));
+                info.setReadLater(readLater);
+            }
         }
         if (story.getSummary().startsWith("{")) {
             info.setSummaryData(story.getSummaryData());

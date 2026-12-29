@@ -1,6 +1,7 @@
 package org.moera.node.rest;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -23,18 +24,22 @@ import org.moera.node.data.StoryRepository;
 import org.moera.node.global.RequestContextImpl;
 import org.moera.node.operations.EntryOperations;
 import org.moera.node.operations.PostingInfoOperations;
+import org.moera.node.operations.ReadLaterOperations;
 import org.moera.node.operations.StoryOperations;
 import org.moera.node.option.Options;
 import org.springframework.context.support.StaticMessageSource;
+import org.springframework.http.MediaType;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import tools.jackson.databind.ObjectMapper;
 
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -56,6 +61,9 @@ class StoryControllerExternalSourceTest {
 
     @Mock
     private StoryOperations storyOperations;
+
+    @Mock
+    private ReadLaterOperations readLaterOperations;
 
     @Mock
     private EntryOperations entryOperations;
@@ -96,6 +104,31 @@ class StoryControllerExternalSourceTest {
             .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.errorCode").value("authentication.required"));
         verifyNoInteractions(storyRepository);
+    }
+
+    @Test
+    void readLaterSettingsUseSeparateFeedScopes() throws Exception {
+        var story = new Story(UUID.randomUUID(), nodeId, StoryType.POSTING_ADDED);
+        story.setFeedName(Feed.READ_LATER);
+        String url = "/moera/api/stories/" + story.getId() + "/read-later";
+        var update = put(url).contentType(MediaType.APPLICATION_JSON).content("{\"enableReminders\":false}");
+
+        requestContext.setAdminScope(Scope.VIEW_CONTENT.getMask());
+        mvc.perform(get(url)).andExpect(status().isForbidden());
+        requestContext.setAdminScope(Scope.VIEW_FEEDS.getMask());
+        mvc.perform(update).andExpect(status().isForbidden());
+        verifyNoInteractions(storyRepository, readLaterOperations);
+
+        when(storyRepository.findByNodeIdAndId(nodeId, story.getId())).thenReturn(Optional.of(story));
+        mvc.perform(get(url))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.length()").value(1))
+            .andExpect(jsonPath("$.enableReminders").value(true));
+
+        requestContext.setAdminScope(Scope.UPDATE_FEEDS.getMask());
+        when(storyRepository.findByNodeIdAndIdForUpdate(nodeId, story.getId())).thenReturn(Optional.of(story));
+        mvc.perform(update).andExpect(status().isOk()).andExpect(jsonPath("$.errorCode").value("ok"));
+        verify(readLaterOperations).updateReminders(story, false);
     }
 
     @Test

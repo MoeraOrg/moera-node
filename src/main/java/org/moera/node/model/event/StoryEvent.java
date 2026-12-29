@@ -6,6 +6,7 @@ import java.util.Map;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import org.moera.lib.node.types.AvatarImage;
+import org.moera.lib.node.types.ReadLaterInfo;
 import org.moera.lib.node.types.Scope;
 import org.moera.lib.node.types.StoryInfo;
 import org.moera.lib.node.types.StorySummaryData;
@@ -34,6 +35,7 @@ public class StoryEvent extends Event {
     private Boolean viewed;
     private Boolean read;
     private Boolean satisfied;
+    private ReadLaterInfo readLater;
     private String summaryNodeName;
     private String summaryFullName;
     private String summarySourceUri;
@@ -74,6 +76,7 @@ public class StoryEvent extends Event {
             viewed = story.isViewed();
             read = story.isRead();
             satisfied = story.isSatisfied();
+            readLater = storyInfo.getReadLater();
         }
         remoteNodeName = storyInfo.getRemoteNodeName();
         remoteFullName = storyInfo.getRemoteFullName();
@@ -180,6 +183,14 @@ public class StoryEvent extends Event {
 
     public void setSatisfied(Boolean satisfied) {
         this.satisfied = satisfied;
+    }
+
+    public ReadLaterInfo getReadLater() {
+        return readLater;
+    }
+
+    public void setReadLater(ReadLaterInfo readLater) {
+        this.readLater = readLater;
     }
 
     public String getSummaryNodeName() {

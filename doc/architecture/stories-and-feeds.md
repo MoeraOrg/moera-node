@@ -30,8 +30,18 @@ time anchors the reminder period. Each subsequent interval starts at the last ac
 publishes at most one new `news` story per save. In increasing mode, each publication advances the interval by
 one step. Changing the initial interval or pausing reminders preserves the step. Fixed mode resets it to zero.
 
-Saves remain after the reminder period by default. With automatic removal enabled, a final publication is required
-even when regular reminders are off. Each batch commits publication and schedule advancement or removal together.
+Each save has a [reminder preference](../../src/main/resources/db/migration/V342__story_reminders_enabled.sql).
+[StoryController](../../src/main/java/org/moera/node/rest/StoryController.java) locks the story while changing that
+preference and recalculating its schedule. Regular reminders require both the save and the node to allow them.
+
+Each reminder in `news` [records its source](../../src/main/resources/db/migration/V343__read_later_reminder_source.sql)
+and copies the save's publication time. While the save exists, the API returns its ID and current feed moment.
+Removing the save clears the reference and preserves the copied time. Saving the same posting again leaves earlier
+reminders unchanged.
+
+Saves remain after the reminder period by default. Automatic removal requires a final reminder even when either
+setting disables regular reminders. The final reminder carries only the save's publication time because the save
+is deleted in the same transaction. Each batch commits publication and schedule advancement or removal together.
 A failed batch leaves the saves eligible for retry.
 
 ## Visibility

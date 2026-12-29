@@ -20,6 +20,7 @@ import org.moera.lib.node.types.StoryAttributes;
 import org.moera.lib.node.types.StoryOperations;
 import org.moera.lib.node.types.principal.Principal;
 import org.moera.node.data.EntrySharing;
+import org.moera.node.data.Feed;
 import org.moera.node.data.Posting;
 import org.moera.node.data.Story;
 import org.moera.node.event.EventSubscriber;
@@ -234,12 +235,16 @@ class StoryInfoUtilTest {
 
     @ParameterizedTest
     @MethodSource("storyAccess")
-    void apiAndEventsProtectExternalSourcesAndFeedFlags(
+    void apiAndEventsProtectExternalSourcesAndFeedMetadata(
         long adminScope,
         boolean sourcesVisible,
         boolean feedFlagsVisible
     ) {
         Story story = story(StoryType.POSTING_ADDED);
+        story.setFeedName(Feed.NEWS);
+        story.setReadLaterStoryId(UUID.randomUUID());
+        story.setReadLaterMoment(1_700_000_000_123L);
+        story.setReadLaterSavedAt(Util.toTimestamp(1_700_000_000L));
         story.setExternalSourceUri(EXTERNAL_SOURCES.toArray(String[]::new));
         EventSubscriber subscriber = subscriber(adminScope);
 
@@ -249,6 +254,14 @@ class StoryInfoUtilTest {
         assertEquals(feedFlagsVisible ? Boolean.FALSE : null, info.getViewed());
 
         ObjectMapper objectMapper = new ObjectMapper();
+        var readLater = objectMapper.valueToTree(info).get("readLater");
+        if (feedFlagsVisible) {
+            assertEquals(story.getReadLaterStoryId().toString(), readLater.path("storyId").asString());
+            assertEquals(1_700_000_000_123L, readLater.path("moment").asLong());
+            assertEquals(1_700_000_000L, readLater.path("savedAt").asLong());
+        } else {
+            assertNull(readLater);
+        }
 
         for (StoryEvent event : List.of(
             new StoryAddedEvent(story, feedFlagsVisible, null),
@@ -265,6 +278,7 @@ class StoryInfoUtilTest {
                 assertFalse(objectMapper.valueToTree(event).has("externalSourceUri"));
             }
             assertEquals(feedFlagsVisible ? Boolean.FALSE : null, event.getViewed());
+            assertEquals(readLater, objectMapper.valueToTree(event.copy()).get("readLater"));
         }
     }
 

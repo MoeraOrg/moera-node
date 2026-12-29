@@ -52,7 +52,8 @@ A successful lookup is not the end of authorization. Preserve object and field p
 - public HTML, RSS, sitemaps, and media metadata/bytes.
 
 A story and its entry have [independent visibility](stories-and-feeds.md#visibility). Story external sources require
-administrative `VIEW_CONTENT` and feed flags require `VIEW_FEEDS`.
+administrative `VIEW_CONTENT`. Feed flags and [reminder details](stories-and-feeds.md#read-later-reminders)
+require administrative `VIEW_FEEDS`.
 [Looking up stories by external source](../../src/main/java/org/moera/node/rest/StoryController.java) requires both.
 Push payloads omit those sources. Event payloads need per-recipient protection without mutating replay state; see
 [client delivery](asynchronous-processing.md#client-delivery). Media grants and direct URLs have their own

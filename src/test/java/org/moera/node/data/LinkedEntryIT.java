@@ -29,10 +29,12 @@ import org.junit.jupiter.api.function.Executable;
 import org.mockito.ArgumentCaptor;
 import org.moera.lib.node.types.PostingInfo;
 import org.moera.lib.node.types.PostingRepublishAttributes;
+import org.moera.lib.node.types.Result;
 import org.moera.lib.node.types.Scope;
 import org.moera.lib.node.types.SharingType;
 import org.moera.lib.node.types.StoryAttributes;
 import org.moera.lib.node.types.StoryInfo;
+import org.moera.lib.node.types.StoryReadLaterSettings;
 import org.moera.lib.node.types.StoryType;
 import org.moera.lib.node.types.principal.AccessCheckers;
 import org.moera.lib.node.types.principal.Principal;
@@ -56,6 +58,8 @@ import org.moera.node.media.DirectServeOperations.DirectServePath;
 import org.moera.node.media.MediaOperations;
 import org.moera.node.model.ObjectNotFoundFailure;
 import org.moera.node.model.PostingInfoUtil;
+import org.moera.node.model.StoryInfoUtil;
+import org.moera.node.model.event.StoryAddedEvent;
 import org.moera.node.notification.send.Direction;
 import org.moera.node.operations.FavorOperations;
 import org.moera.node.operations.EntryOperations;
@@ -875,9 +879,11 @@ class LinkedEntryIT {
         private final Options options = mock(Options.class);
         private final UniversalContext context = mock(UniversalContext.class);
         private final ReadLaterOperations reminders = new ReadLaterOperations();
+        private final StoryController controller = new StoryController();
 
         @BeforeEach
         void configureReminders() {
+            when(context.getOptions()).thenReturn(options);
             when(options.nodeId()).thenReturn(nodeId);
             when(options.getString("read-later.remind.mode")).thenReturn("increasing");
             when(options.getDuration("read-later.remind.after")).thenReturn(ExtendedDuration.parse("1d"));
@@ -891,6 +897,165 @@ class LinkedEntryIT {
             ReflectionTestUtils.setField(reminders, "storyRepository", storyRepository);
             ReflectionTestUtils.setField(reminders, "storyOperations", publicationOperations(context));
             ReflectionTestUtils.setField(reminders, "tx", createTransaction(context));
+            ReflectionTestUtils.setField(controller, "requestContext", requestContext);
+            ReflectionTestUtils.setField(controller, "storyRepository", storyRepository);
+            ReflectionTestUtils.setField(controller, "readLaterOperations", reminders);
+        }
+
+        private void changeReminders(String id, boolean enabled) {
+            var settings = new StoryReadLaterSettings();
+            settings.setEnableReminders(enabled);
+            transaction.executeWithoutResult(status ->
+                assertEquals(Result.OK, controller.putReadLaterSettings(id, settings))
+            );
+        }
+
+        private StoryInfo storyInfo(Story story) {
+            return StoryInfoUtil.build(story, AccessCheckers.ADMIN, ignored -> null, null);
+        }
+
+        @Test
+        void remindersTrackTheSaveMomentAndKeepOnlyTheDateWhenThePostingIsRemovedAndSavedAgain() {
+            UUID postingId = pickedPosting();
+            UUID savedId = transaction.execute(status -> {
+                Posting post = postingRepository.findById(postingId).orElseThrow();
+                story(post, Feed.NEWS, 1);
+                Story saved = story(post, Feed.READ_LATER, 2);
+                saved.setCreatedAt(Timestamp.from(Instant.now().minus(Duration.ofDays(3))));
+                saved.setPublishedAt(Util.toTimestamp(1_700_000_000L));
+                return saved.getId();
+            });
+
+            reminders.remind();
+            var added = ArgumentCaptor.forClass(StoryAddedLiberin.class);
+            verify(context).send(added.capture());
+            var event = new StoryAddedEvent(added.getValue().getStory(), true, null);
+            assertEquals(2L, event.getReadLater().getMoment());
+
+            UUID reminderId = transaction.execute(status -> {
+                Story saved = storyRepository.findById(savedId).orElseThrow();
+                var news = storyRepository.findFullByFeedAndTypeAndEntryId(
+                    nodeId, Feed.NEWS, StoryType.POSTING_ADDED, postingId
+                );
+                assertEquals(2, news.size());
+                assertNull(storyInfo(saved).getReadLater());
+                assertNull(storyInfo(news.getLast()).getReadLater());
+                var readLater = storyInfo(news.getFirst()).getReadLater();
+                assertNotNull(readLater);
+                assertEquals(savedId.toString(), readLater.getStoryId());
+                assertEquals(2L, readLater.getMoment());
+                assertEquals(1_700_000_000L, readLater.getSavedAt());
+                saved.setMoment(1_700_000_000_123L);
+                return news.getFirst().getId();
+            });
+
+            transaction.executeWithoutResult(status -> {
+                Story reminder = storyRepository.findByNodeIdAndId(nodeId, reminderId).orElseThrow();
+                assertEquals(1_700_000_000_123L, storyInfo(reminder).getReadLater().getMoment());
+                storyRepository.delete(storyRepository.findById(savedId).orElseThrow());
+            });
+            transaction.executeWithoutResult(status ->
+                story(postingRepository.findById(postingId).orElseThrow(), Feed.READ_LATER, 3)
+            );
+            transaction.executeWithoutResult(status -> {
+                var readLater = storyInfo(storyRepository.findById(reminderId).orElseThrow()).getReadLater();
+                assertNotNull(readLater);
+                assertNull(readLater.getStoryId());
+                assertNull(readLater.getMoment());
+                assertEquals(1_700_000_000L, readLater.getSavedAt());
+            });
+        }
+
+        @Test
+        void disablingAndReenablingAStoryPreservesItsScheduleProgress() {
+            String id = transaction.execute(status -> {
+                Story save = story(posting(nodeId), Feed.READ_LATER, 1);
+                save.setCreatedAt(Timestamp.from(Instant.now().minus(Duration.ofDays(5))));
+                return save.getId().toString();
+            });
+            reminders.remind();
+            changeReminders(id, false);
+            transaction.executeWithoutResult(status -> {
+                assertFalse(controller.getReadLaterSettings(id).isEnableReminders());
+                Story save = storyRepository.findById(UUID.fromString(id)).orElseThrow();
+                assertNull(save.getNextReminderAt());
+                assertEquals(1, save.getReminderStep());
+            });
+            when(options.getDuration("read-later.remind.after")).thenReturn(ExtendedDuration.parse("1h"));
+            reminders.remind();
+            transaction.executeWithoutResult(status ->
+                assertNull(storyRepository.findById(UUID.fromString(id)).orElseThrow().getNextReminderAt())
+            );
+
+            changeReminders(id, true);
+            transaction.executeWithoutResult(status -> {
+                assertTrue(controller.getReadLaterSettings(id).isEnableReminders());
+                Story save = storyRepository.findById(UUID.fromString(id)).orElseThrow();
+                assertEquals(1, save.getReminderStep());
+                assertEquals(
+                    save.getLastRemindedAt().toInstant().plusMillis(5_824_800),
+                    save.getNextReminderAt().toInstant()
+                );
+            });
+        }
+
+        @Test
+        void disabledSaveSkipsRegularRemindersButStillGetsTheFinalOne() {
+            when(options.getBool("read-later.delete-outdated")).thenReturn(true);
+            String id = transaction.execute(status -> {
+                Story save = story(posting(nodeId), Feed.READ_LATER, 1);
+                save.setCreatedAt(Timestamp.from(Instant.now().minus(Duration.ofDays(3))));
+                save.setPublishedAt(Util.toTimestamp(1_700_000_000L));
+                return save.getId().toString();
+            });
+            changeReminders(id, false);
+            reminders.remind();
+            transaction.executeWithoutResult(status -> {
+                assertFalse(controller.getReadLaterSettings(id).isEnableReminders());
+                assertEquals(0, storyRepository.countInFeed(nodeId, Feed.NEWS));
+            });
+            when(options.getDuration("read-later.remind.until")).thenReturn(ExtendedDuration.parse("1d"));
+            reminders.remind();
+            reminders.remind();
+            transaction.executeWithoutResult(status -> {
+                assertEquals(0, storyRepository.countInFeed(nodeId, Feed.READ_LATER));
+                var news = storyRepository.findByFeed(nodeId, Feed.NEWS, PageRequest.ofSize(2));
+                assertEquals(1, news.size());
+                var readLater = storyInfo(news.getFirst()).getReadLater();
+                assertNotNull(readLater);
+                assertNull(readLater.getStoryId());
+                assertNull(readLater.getMoment());
+                assertEquals(1_700_000_000L, readLater.getSavedAt());
+            });
+            var added = ArgumentCaptor.forClass(StoryAddedLiberin.class);
+            verify(context).send(added.capture());
+            var event = new StoryAddedEvent(added.getValue().getStory(), true, null);
+            var json = new ObjectMapper().valueToTree(event).path("readLater");
+            assertEquals(1_700_000_000L, json.path("savedAt").asLong());
+            assertFalse(json.has("storyId"));
+            assertFalse(json.has("moment"));
+        }
+
+        @Test
+        void otherFeedsIgnoreReadLaterSettingsAndOtherNodesCannotAccessThem() {
+            String id = transaction.execute(status -> story(posting(nodeId), Feed.FAVORITES, 1).getId().toString());
+            changeReminders(id, false);
+            transaction.executeWithoutResult(status -> {
+                Story favorite = storyRepository.findById(UUID.fromString(id)).orElseThrow();
+                assertTrue(favorite.isRemindersEnabled());
+                assertNull(favorite.getReminderStep());
+                assertFalse(controller.getReadLaterSettings(id).isEnableReminders());
+            });
+            changeReminders(id, true);
+            transaction.executeWithoutResult(status ->
+                assertFalse(controller.getReadLaterSettings(id).isEnableReminders())
+            );
+
+            when(requestContext.nodeId()).thenReturn(UUID.randomUUID());
+            transaction.executeWithoutResult(status ->
+                assertThrows(ObjectNotFoundFailure.class, () -> controller.getReadLaterSettings(id))
+            );
+            assertThrows(ObjectNotFoundFailure.class, () -> changeReminders(id, false));
         }
 
         @Test

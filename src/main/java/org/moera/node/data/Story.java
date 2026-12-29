@@ -18,6 +18,7 @@ import jakarta.validation.constraints.Size;
 
 import org.hibernate.Hibernate;
 import org.hibernate.annotations.DynamicUpdate;
+import org.hibernate.annotations.Formula;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 import org.moera.lib.node.types.StorySummaryData;
@@ -74,11 +75,25 @@ public class Story {
     @NotNull
     private boolean satisfied;
 
+    @NotNull
+    private boolean remindersEnabled = true;
+
     private Integer reminderStep;
 
     private Timestamp lastRemindedAt;
 
     private Timestamp nextReminderAt;
+
+    private UUID readLaterStoryId;
+
+    @Formula("""
+        case when read_later_story_id is not null then
+            (select saved.moment from stories saved where saved.id = {alias}.read_later_story_id)
+        end
+        """)
+    private Long readLaterMoment;
+
+    private Timestamp readLaterSavedAt;
 
     @NotNull
     private Principal viewPrincipal = Principal.UNSET;
@@ -267,6 +282,14 @@ public class Story {
         this.satisfied = satisfied;
     }
 
+    public boolean isRemindersEnabled() {
+        return remindersEnabled;
+    }
+
+    public void setRemindersEnabled(boolean remindersEnabled) {
+        this.remindersEnabled = remindersEnabled;
+    }
+
     public Integer getReminderStep() {
         return reminderStep;
     }
@@ -289,6 +312,30 @@ public class Story {
 
     public void setNextReminderAt(Timestamp nextReminderAt) {
         this.nextReminderAt = nextReminderAt;
+    }
+
+    public UUID getReadLaterStoryId() {
+        return readLaterStoryId;
+    }
+
+    public void setReadLaterStoryId(UUID readLaterStoryId) {
+        this.readLaterStoryId = readLaterStoryId;
+    }
+
+    public Long getReadLaterMoment() {
+        return readLaterMoment;
+    }
+
+    public void setReadLaterMoment(Long readLaterMoment) {
+        this.readLaterMoment = readLaterMoment;
+    }
+
+    public Timestamp getReadLaterSavedAt() {
+        return readLaterSavedAt;
+    }
+
+    public void setReadLaterSavedAt(Timestamp readLaterSavedAt) {
+        this.readLaterSavedAt = readLaterSavedAt;
     }
 
     public String getSummary() {

@@ -10,6 +10,7 @@ import org.moera.lib.node.types.Result;
 import org.moera.lib.node.types.Scope;
 import org.moera.lib.node.types.StoryAttributes;
 import org.moera.lib.node.types.StoryInfo;
+import org.moera.lib.node.types.StoryReadLaterSettings;
 import org.moera.lib.node.types.StoryType;
 import org.moera.lib.node.types.validate.ValidationUtil;
 import org.moera.lib.util.LogUtil;
@@ -29,6 +30,7 @@ import org.moera.node.model.StoryAttributesUtil;
 import org.moera.node.model.StoryInfoUtil;
 import org.moera.node.operations.EntryOperations;
 import org.moera.node.operations.PostingInfoOperations;
+import org.moera.node.operations.ReadLaterOperations;
 import org.moera.node.operations.StoryOperations;
 import org.moera.node.util.Transaction;
 import org.moera.node.util.Util;
@@ -64,6 +66,9 @@ public class StoryController {
 
     @Inject
     private StoryOperations storyOperations;
+
+    @Inject
+    private ReadLaterOperations readLaterOperations;
 
     @Inject
     private EntryOperations entryOperations;
@@ -177,6 +182,37 @@ public class StoryController {
                 directServeOperations
             );
         });
+    }
+
+    @GetMapping("/{id}/read-later")
+    @Admin(Scope.VIEW_FEEDS)
+    @Transactional
+    public StoryReadLaterSettings getReadLaterSettings(@PathVariable String id) {
+        log.info("GET /stories/{id}/read-later (id = {})", LogUtil.format(id));
+
+        UUID storyId = Util.uuid(id).orElseThrow(() -> new ObjectNotFoundFailure("story.not-found"));
+        Story story = storyRepository.findByNodeIdAndId(requestContext.nodeId(), storyId)
+            .orElseThrow(() -> new ObjectNotFoundFailure("story.not-found"));
+        var settings = new StoryReadLaterSettings();
+        settings.setEnableReminders(Feed.READ_LATER.equals(story.getFeedName()) && story.isRemindersEnabled());
+        return settings;
+    }
+
+    @PutMapping("/{id}/read-later")
+    @Admin(Scope.UPDATE_FEEDS)
+    @Transactional
+    public Result putReadLaterSettings(@PathVariable String id, @RequestBody StoryReadLaterSettings settings) {
+        log.info(
+            "PUT /stories/{id}/read-later (id = {}, enableReminders = {})",
+            LogUtil.format(id),
+            settings.isEnableReminders()
+        );
+
+        UUID storyId = Util.uuid(id).orElseThrow(() -> new ObjectNotFoundFailure("story.not-found"));
+        Story story = storyRepository.findByNodeIdAndIdForUpdate(requestContext.nodeId(), storyId)
+            .orElseThrow(() -> new ObjectNotFoundFailure("story.not-found"));
+        readLaterOperations.updateReminders(story, settings.isEnableReminders());
+        return Result.OK;
     }
 
     @DeleteMapping

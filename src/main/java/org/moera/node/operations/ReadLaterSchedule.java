@@ -45,7 +45,10 @@ record ReadLaterSchedule(String mode, Duration after, Duration until, boolean de
             case "increasing" -> Math.round(after.toMillis() * Math.pow(GROWTH_FACTOR, story.getReminderStep()));
             default -> Long.MAX_VALUE;
         };
-        if (now.isBefore(deadline) && interval < Duration.between(last, deadline).toMillis()) {
+        if (
+            story.isRemindersEnabled() && now.isBefore(deadline)
+            && interval < Duration.between(last, deadline).toMillis()
+        ) {
             story.setNextReminderAt(Timestamp.from(last.plusMillis(interval)));
         } else {
             story.setNextReminderAt(deleteOutdated ? Timestamp.from(deadline) : null);

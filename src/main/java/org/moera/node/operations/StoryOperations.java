@@ -161,27 +161,15 @@ public class StoryOperations {
         }
 
         for (StoryAttributes publication : publications) {
-            Story story = new Story(UUID.randomUUID(), universalContext.nodeId(), StoryType.POSTING_ADDED);
-            story.setEntry(entry);
-            if (entry.getEntryType() == EntryType.POSTING && !entry.isOriginal()) {
-                story.setRemoteNodeName(entry.getReceiverName());
-                story.setRemotePostingId(entry.getReceiverEntryId());
-            }
-            story.setFeedName(Feed.TIMELINE);
+            Story story = newPublication(entry, Feed.TIMELINE);
             StoryAttributesUtil.toStory(publication, story);
             if (Feed.isDistinct(story.getFeedName()) && !distinctFeeds.add(story.getFeedName())) {
                 continue;
             }
-            updateMoment(story, universalContext.nodeId());
-            story = storyRepository.saveAndFlush(story);
-            entry.addStory(story);
+            story = publish(story);
             if (publishingInTimeline) {
                 postingStories.add(story);
             }
-
-            sheriffUserListOperations.sheriffListReference(story);
-
-            universalContext.send(new StoryAddedLiberin(story));
         }
 
         notifyPostingPublishedAtChanged(entry, earliestPublishedAt, postingStories);
@@ -190,9 +178,9 @@ public class StoryOperations {
     public void publish(Entry entry, List<StoryAttributes> publications, boolean allowMultiple) {
         var newPublications = publications.stream().filter(p ->
             p.getFeedName() != null
-            && (
+                && (
                 allowMultiple
-                || storyRepository.countByFeedAndTypeAndEntryId(
+                    || storyRepository.countByFeedAndTypeAndEntryId(
                     universalContext.nodeId(), p.getFeedName(), StoryType.POSTING_ADDED, entry.getId()
                 ) <= 0
             )
@@ -202,11 +190,42 @@ public class StoryOperations {
             publish(entry, newPublications);
             if (
                 allowMultiple && entry instanceof Posting posting && posting.getCurrentRevision() != null
-                && newPublications.stream().anyMatch(p -> !Feed.isDistinct(p.getFeedName()))
+                    && newPublications.stream().anyMatch(p -> !Feed.isDistinct(p.getFeedName()))
             ) {
                 recommendationLanguageOperations.scan(posting.getNodeId(), posting.getCurrentRevision().getBody());
             }
         }
+    }
+
+    public void publishReminder(Story saved, boolean finalReminder) {
+        Story reminder = newPublication(saved.getEntry(), Feed.NEWS);
+        reminder.setReadLaterSavedAt(saved.getPublishedAt());
+        if (!finalReminder) {
+            reminder.setReadLaterStoryId(saved.getId());
+            reminder.setReadLaterMoment(saved.getMoment());
+        }
+        publish(reminder);
+    }
+
+    private Story newPublication(Entry entry, String feedName) {
+        Story story = new Story(UUID.randomUUID(), universalContext.nodeId(), StoryType.POSTING_ADDED);
+        story.setEntry(entry);
+        story.setFeedName(feedName);
+        if (entry.getEntryType() == EntryType.POSTING && !entry.isOriginal()) {
+            story.setRemoteNodeName(entry.getReceiverName());
+            story.setRemotePostingId(entry.getReceiverEntryId());
+        }
+        return story;
+    }
+
+    private Story publish(Story story) {
+        Entry entry = story.getEntry();
+        updateMoment(story, story.getNodeId());
+        story = storyRepository.saveAndFlush(story);
+        entry.addStory(story);
+        sheriffUserListOperations.sheriffListReference(story);
+        universalContext.send(new StoryAddedLiberin(story));
+        return story;
     }
 
     public void update(Story story, StoryAttributes attributes) {

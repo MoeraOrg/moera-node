@@ -42,6 +42,10 @@ public interface StoryRepository extends JpaRepository<Story, UUID>, QuerydslPre
         """)
     Optional<Story> findByNodeIdAndId(UUID nodeId, UUID id);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select s from Story s where s.nodeId = ?1 and s.id = ?2")
+    Optional<Story> findByNodeIdAndIdForUpdate(UUID nodeId, UUID id);
+
     @Query("""
         select s
         from Story s

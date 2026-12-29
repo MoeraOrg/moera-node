@@ -7,7 +7,6 @@ import java.util.Map;
 import java.util.UUID;
 import jakarta.inject.Inject;
 
-import org.moera.lib.node.types.StoryAttributes;
 import org.moera.node.data.Feed;
 import org.moera.node.data.Story;
 import org.moera.node.data.StoryRepository;
@@ -50,6 +49,13 @@ public class ReadLaterOperations {
     private Transaction tx;
 
     private Map<UUID, ReadLaterSchedule> schedules = Map.of();
+
+    public void updateReminders(Story story, boolean enabled) {
+        if (Feed.READ_LATER.equals(story.getFeedName()) && story.isRemindersEnabled() != enabled) {
+            story.setRemindersEnabled(enabled);
+            ReadLaterSchedule.from(universalContext.getOptions()).schedule(story, Instant.now());
+        }
+    }
 
     @Scheduled(fixedDelayString = "PT5M")
     public void remind() {
@@ -107,9 +113,7 @@ public class ReadLaterOperations {
                 continue;
             }
 
-            var publication = new StoryAttributes();
-            publication.setFeedName(Feed.NEWS);
-            storyOperations.publish(story.getEntry(), List.of(publication));
+            storyOperations.publishReminder(story, expired);
             if (expired) {
                 storyOperations.delete(story);
                 universalContext.send(new StoryDeletedLiberin(story));
