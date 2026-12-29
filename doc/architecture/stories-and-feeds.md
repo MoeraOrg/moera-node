@@ -14,13 +14,25 @@ to the story independently of the entry. A picked posting's publications retain 
 access control omits the embedded posting. Picks preserve publication intent across retries and redirects.
 
 The private [feeds](../../src/main/java/org/moera/node/data/Feed.java) `favorites` and `read-later` can each hold
-a posting once. Saving locks the posting before checking membership, so a retry
-preserves the first story, its position and its read state. A [unique index][distinct-index] enforces this per feed.
-Saved stories never expire. They keep a [local copy](persistence.md#references-and-sharings) even after the remote
-original disappears. Removing a save affects only that feed. Explicit local deletion of the posting removes all
-its publications.
+a posting once. Saving locks the posting before checking membership, so a retry preserves the first story, its
+position, read state and reminder history. A [unique index][distinct-index] enforces this per feed. Saved stories
+keep a [local copy](persistence.md#references-and-sharings) even after the remote original disappears. Removing
+a save affects only that feed. Explicit local deletion of the posting removes all its publications.
 
 [distinct-index]: ../../src/main/resources/db/migration/V340__distinct_postings.sql
+
+## Read Later reminders
+
+[ReadLaterOperations](../../src/main/java/org/moera/node/operations/ReadLaterOperations.java) schedules new saves
+on warm nodes and recalculates existing schedules on startup and when effective settings change. The
+[saved story](../../src/main/resources/db/migration/V341__read_later_reminders.sql) owns the schedule. Its creation
+time anchors the reminder period. Each subsequent interval starts at the last actual reminder, so a delayed run
+publishes at most one new `news` story per save. In increasing mode, each publication advances the interval by
+one step. Changing the initial interval or pausing reminders preserves the step. Fixed mode resets it to zero.
+
+Saves remain after the reminder period by default. With automatic removal enabled, a final publication is required
+even when regular reminders are off. Each batch commits publication and schedule advancement or removal together.
+A failed batch leaves the saves eligible for retry.
 
 ## Visibility
 

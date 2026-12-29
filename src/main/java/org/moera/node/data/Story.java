@@ -17,6 +17,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 import org.hibernate.Hibernate;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 import org.moera.lib.node.types.StorySummaryData;
@@ -31,6 +32,7 @@ import tools.jackson.databind.ObjectMapper;
 
 @Entity
 @Table(name = "stories")
+@DynamicUpdate
 public class Story {
 
     private static final Logger log = LoggerFactory.getLogger(Story.class);
@@ -71,6 +73,12 @@ public class Story {
 
     @NotNull
     private boolean satisfied;
+
+    private Integer reminderStep;
+
+    private Timestamp lastRemindedAt;
+
+    private Timestamp nextReminderAt;
 
     @NotNull
     private Principal viewPrincipal = Principal.UNSET;
@@ -257,6 +265,30 @@ public class Story {
 
     public void setSatisfied(boolean satisfied) {
         this.satisfied = satisfied;
+    }
+
+    public Integer getReminderStep() {
+        return reminderStep;
+    }
+
+    public void setReminderStep(Integer reminderStep) {
+        this.reminderStep = reminderStep;
+    }
+
+    public Timestamp getLastRemindedAt() {
+        return lastRemindedAt;
+    }
+
+    public void setLastRemindedAt(Timestamp lastRemindedAt) {
+        this.lastRemindedAt = lastRemindedAt;
+    }
+
+    public Timestamp getNextReminderAt() {
+        return nextReminderAt;
+    }
+
+    public void setNextReminderAt(Timestamp nextReminderAt) {
+        this.nextReminderAt = nextReminderAt;
     }
 
     public String getSummary() {

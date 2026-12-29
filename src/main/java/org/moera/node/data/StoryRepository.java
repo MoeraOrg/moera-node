@@ -6,11 +6,13 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import jakarta.persistence.LockModeType;
 
 import org.moera.lib.node.types.StoryType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.querydsl.QuerydslPredicateExecutor;
@@ -321,5 +323,26 @@ public interface StoryRepository extends JpaRepository<Story, UUID>, QuerydslPre
             and e.recommended = true
         """)
     Timestamp findLastRecommendedPostingCreatedAt(UUID nodeId, String feedName);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+        select s from Story s
+        where s.nodeId = ?1 and s.feedName = 'read-later' and s.entry is not null
+            and s.storyType = org.moera.lib.node.types.StoryType.POSTING_ADDED and (?2 = true or s.reminderStep is null)
+            and s.moment > ?3
+        order by s.moment
+        """)
+    List<Story> findReadLaterToSchedule(UUID nodeId, boolean rescheduleAll, long afterMoment, Pageable pageable);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+        select s from Story s
+        join fetch s.entry p
+        where s.nodeId = ?1 and s.feedName = 'read-later' and s.nextReminderAt <= ?2
+            and s.storyType = org.moera.lib.node.types.StoryType.POSTING_ADDED
+            and p.nodeId = s.nodeId and type(p) = Posting and p.deletedAt is null
+        order by s.nextReminderAt, s.moment
+        """)
+    List<Story> findDueReadLaterForUpdate(UUID nodeId, Timestamp now, Pageable pageable);
 
 }

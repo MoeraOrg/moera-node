@@ -413,6 +413,41 @@
   defaultValue: false
   title: Purge pinned news
 
+- name: read-later.remind.mode
+  type: string
+  defaultValue: increasing
+  title: Reminders in News for posts saved to Read Later
+  modifiers:
+    format: select
+    items:
+      - title: "Off"
+        value: none
+      - title: At fixed intervals
+        value: fixed
+      - title: At increasing intervals
+        value: increasing
+
+- name: read-later.remind.after
+  type: Duration
+  defaultValue: 1d
+  title: Time until the first reminder for a Read Later post
+  modifiers:
+    min: 1h
+    max: 365d
+
+- name: read-later.remind.until
+  type: Duration
+  defaultValue: 730d
+  title: How long to show reminders for posts in Read Later
+  modifiers:
+    min: 1d
+    max: 7300d
+
+- name: read-later.delete-outdated
+  type: bool
+  defaultValue: false
+  title: Remove posts from Read Later at the end of the reminder period after one final reminder
+
 - name: explore.lifetime
   type: Duration
   defaultValue: 14d

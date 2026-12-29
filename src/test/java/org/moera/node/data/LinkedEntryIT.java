@@ -1,6 +1,8 @@
 package org.moera.node.data;
 
+import java.sql.Timestamp;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -17,6 +19,7 @@ import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -45,6 +48,7 @@ import org.moera.node.domain.Domains;
 import org.moera.node.liberin.Liberin;
 import org.moera.node.liberin.model.PostingDeletedLiberin;
 import org.moera.node.liberin.model.PostingUpdatedLiberin;
+import org.moera.node.liberin.model.StoryAddedLiberin;
 import org.moera.node.liberin.model.StoryDeletedLiberin;
 import org.moera.node.liberin.receptor.PostingReceptor;
 import org.moera.node.media.DirectServeOperations;
@@ -61,6 +65,7 @@ import org.moera.node.operations.LinkedEntryOperations;
 import org.moera.node.operations.MediaAttachmentsProvider;
 import org.moera.node.operations.PostingOperations;
 import org.moera.node.operations.PostingInfoOperations;
+import org.moera.node.operations.ReadLaterOperations;
 import org.moera.node.operations.RecommendationLanguageOperations;
 import org.moera.node.operations.StoryOperations;
 import org.moera.node.option.Options;
@@ -77,6 +82,7 @@ import org.moera.node.util.PostgresTestSupport;
 import org.moera.node.util.Transaction;
 import org.moera.node.util.Util;
 import org.moera.node.util.WithTestDatabase;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.jpa.repository.support.JpaRepositoryFactory;
 import org.springframework.orm.jpa.JpaTransactionManager;
 import org.springframework.orm.jpa.LocalContainerEntityManagerFactoryBean;
@@ -100,6 +106,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -860,6 +867,179 @@ class LinkedEntryIT {
             publications, "recommendationLanguageOperations", mock(RecommendationLanguageOperations.class)
         );
         return publications;
+    }
+
+    @Nested
+    class ReadLater {
+
+        private final Options options = mock(Options.class);
+        private final UniversalContext context = mock(UniversalContext.class);
+        private final ReadLaterOperations reminders = new ReadLaterOperations();
+
+        @BeforeEach
+        void configureReminders() {
+            when(options.nodeId()).thenReturn(nodeId);
+            when(options.getString("read-later.remind.mode")).thenReturn("increasing");
+            when(options.getDuration("read-later.remind.after")).thenReturn(ExtendedDuration.parse("1d"));
+            when(options.getDuration("read-later.remind.until")).thenReturn(ExtendedDuration.parse("730d"));
+            var domains = mock(Domains.class);
+            when(domains.getWarmDomainNames()).thenReturn(List.of("local.example"));
+            when(domains.getDomainOptions("local.example")).thenReturn(options);
+            ReflectionTestUtils.setField(reminders, "requestCounter", mock(RequestCounter.class));
+            ReflectionTestUtils.setField(reminders, "domains", domains);
+            ReflectionTestUtils.setField(reminders, "universalContext", context);
+            ReflectionTestUtils.setField(reminders, "storyRepository", storyRepository);
+            ReflectionTestUtils.setField(reminders, "storyOperations", publicationOperations(context));
+            ReflectionTestUtils.setField(reminders, "tx", createTransaction(context));
+        }
+
+        @Test
+        void missedIntervalsProduceOneFreshPublicationAndChangesRescheduleFromLastReminder() {
+            UUID id = pickedPosting();
+            UUID savedId = transaction.execute(status -> {
+                Posting post = postingRepository.findById(id).orElseThrow();
+                story(post, Feed.NEWS, 1);
+                Story saved = story(post, Feed.READ_LATER, 2);
+                saved.setCreatedAt(Timestamp.from(Instant.now().minus(Duration.ofDays(5))));
+                saved.setRead(true);
+                saved.setViewed(true);
+                return saved.getId();
+            });
+
+            reminders.remind();
+            reminders.remind();
+            transaction.executeWithoutResult(status -> {
+                Story saved = storyRepository.findById(savedId).orElseThrow();
+                assertTrue(saved.isRead());
+                assertTrue(saved.isViewed());
+                assertEquals(1, saved.getReminderStep());
+                Duration nextInterval = Duration.ofDays(1).multipliedBy(1618).dividedBy(1000);
+                assertEquals(
+                    saved.getLastRemindedAt().toInstant().plus(nextInterval),
+                    saved.getNextReminderAt().toInstant()
+                );
+                var news = storyRepository.findFullByFeedAndTypeAndEntryId(
+                    nodeId, Feed.NEWS, StoryType.POSTING_ADDED, id
+                );
+                assertEquals(2, news.size());
+                Story reminder = news.getFirst();
+                assertFalse(reminder.isRead());
+                assertFalse(reminder.isViewed());
+                assertEquals("remote_0", reminder.getRemoteNodeName());
+                assertEquals("original", reminder.getRemotePostingId());
+            });
+
+            when(options.getString("read-later.remind.mode")).thenReturn("none");
+            reminders.remind();
+            transaction.executeWithoutResult(status -> {
+                Story saved = storyRepository.findById(savedId).orElseThrow();
+                assertEquals(1, saved.getReminderStep());
+                assertNull(saved.getNextReminderAt());
+            });
+            when(options.getString("read-later.remind.mode")).thenReturn("increasing");
+            when(options.getDuration("read-later.remind.after")).thenReturn(ExtendedDuration.parse("2h"));
+            reminders.remind();
+            transaction.executeWithoutResult(status -> {
+                Story saved = storyRepository.findById(savedId).orElseThrow();
+                assertEquals(1, saved.getReminderStep());
+                Duration nextInterval = Duration.ofHours(2).multipliedBy(1618).dividedBy(1000);
+                assertEquals(
+                    saved.getLastRemindedAt().toInstant().plus(nextInterval),
+                    saved.getNextReminderAt().toInstant()
+                );
+            });
+            when(options.getString("read-later.remind.mode")).thenReturn("fixed");
+            reminders.remind();
+            transaction.executeWithoutResult(status -> {
+                Story saved = storyRepository.findById(savedId).orElseThrow();
+                assertEquals(0, saved.getReminderStep());
+                assertEquals(
+                    saved.getLastRemindedAt().toInstant().plus(Duration.ofHours(2)),
+                    saved.getNextReminderAt().toInstant()
+                );
+            });
+            verify(context).send(any(StoryAddedLiberin.class));
+        }
+
+        @Test
+        void expirationOnlyRemovesTheSaveTogetherWithTheFinalReminder() {
+            when(options.getString("read-later.remind.mode")).thenReturn("none");
+            reminders.remind();
+            UUID id = transaction.execute(status -> {
+                Posting post = posting(nodeId);
+                story(post, Feed.FAVORITES, 1);
+                Story saved = story(post, Feed.READ_LATER, 2);
+                saved.setCreatedAt(Timestamp.from(Instant.now().minus(Duration.ofDays(3))));
+                return post.getId();
+            });
+            reminders.remind();
+            when(options.getDuration("read-later.remind.until")).thenReturn(ExtendedDuration.parse("1d"));
+            reminders.remind();
+            transaction.executeWithoutResult(status -> {
+                assertEquals(1, storyRepository.countInFeed(nodeId, Feed.READ_LATER));
+                assertEquals(0, storyRepository.countInFeed(nodeId, Feed.NEWS));
+            });
+
+            when(options.getBool("read-later.delete-outdated")).thenReturn(true);
+            doThrow(new IllegalStateException("Simulated failure")).doNothing()
+                .when(context).send(any(StoryDeletedLiberin.class));
+            reminders.remind();
+            transaction.executeWithoutResult(status -> {
+                assertEquals(1, storyRepository.countInFeed(nodeId, Feed.READ_LATER));
+                assertEquals(0, storyRepository.countInFeed(nodeId, Feed.NEWS));
+            });
+            reminders.remind();
+            reminders.remind();
+            transaction.executeWithoutResult(status -> {
+                assertEquals(0, storyRepository.countInFeed(nodeId, Feed.READ_LATER));
+                assertEquals(1, storyRepository.countInFeed(nodeId, Feed.FAVORITES));
+                assertEquals(
+                    1, storyRepository.countByFeedAndTypeAndEntryId(nodeId, Feed.NEWS, StoryType.POSTING_ADDED, id)
+                );
+            });
+        }
+
+        @Test
+        void schedulingUsesAnExclusiveMomentCursorAndBreaksReminderTiesInFeedOrder() {
+            transaction.executeWithoutResult(status -> {
+                Timestamp now = Util.now();
+                for (long moment : List.of(30L, -10L, 0L, 20L)) {
+                    story(posting(nodeId), Feed.READ_LATER, moment).setNextReminderAt(now);
+                }
+                var page = PageRequest.ofSize(2);
+                var saves = storyRepository.findReadLaterToSchedule(nodeId, true, 0, page);
+                assertEquals(List.of(20L, 30L), saves.stream().map(Story::getMoment).toList());
+                var due = storyRepository.findDueReadLaterForUpdate(nodeId, now, page);
+                assertEquals(List.of(-10L, 0L), due.stream().map(Story::getMoment).toList());
+            });
+        }
+
+        @Test
+        void newlySavedStoriesAndChangesToTheFirstIntervalAreProcessedAcrossBatches() {
+            reminders.remind();
+            transaction.executeWithoutResult(status -> {
+                for (int i = 0; i < 101; i++) {
+                    story(posting(nodeId), Feed.READ_LATER, i);
+                }
+            });
+            reminders.remind();
+            assertFirstInterval(Duration.ofDays(1));
+            when(options.getDuration("read-later.remind.after")).thenReturn(ExtendedDuration.parse("3h"));
+            reminders.remind();
+            assertFirstInterval(Duration.ofHours(3));
+        }
+
+        private void assertFirstInterval(Duration interval) {
+            transaction.executeWithoutResult(status -> {
+                var saves = storyRepository.findByFeedAndType(nodeId, Feed.READ_LATER, StoryType.POSTING_ADDED);
+                assertEquals(101, saves.size());
+                for (Story save : saves) {
+                    assertEquals(0, save.getReminderStep());
+                    assertEquals(save.getCreatedAt().toInstant().plus(interval), save.getNextReminderAt().toInstant());
+                }
+            });
+        }
+
     }
 
     @Test
