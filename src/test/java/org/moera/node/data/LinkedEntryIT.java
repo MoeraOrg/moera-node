@@ -52,6 +52,7 @@ import org.moera.node.liberin.model.PostingDeletedLiberin;
 import org.moera.node.liberin.model.PostingUpdatedLiberin;
 import org.moera.node.liberin.model.StoryAddedLiberin;
 import org.moera.node.liberin.model.StoryDeletedLiberin;
+import org.moera.node.liberin.model.StoryUpdatedLiberin;
 import org.moera.node.liberin.receptor.PostingReceptor;
 import org.moera.node.media.DirectServeOperations;
 import org.moera.node.media.DirectServeOperations.DirectServePath;
@@ -975,9 +976,14 @@ class LinkedEntryIT {
             });
             reminders.remind();
             changeReminders(id, false);
+            changeReminders(id, false);
+            var updated = ArgumentCaptor.forClass(StoryUpdatedLiberin.class);
+            verify(context).send(updated.capture());
+            assertEquals(UUID.fromString(id), updated.getValue().getStoryId());
             transaction.executeWithoutResult(status -> {
                 assertFalse(controller.getReadLaterSettings(id).isEnableReminders());
                 Story save = storyRepository.findById(UUID.fromString(id)).orElseThrow();
+                assertFalse(storyInfo(save).getEnableReminders());
                 assertNull(save.getNextReminderAt());
                 assertEquals(1, save.getReminderStep());
             });
@@ -991,6 +997,7 @@ class LinkedEntryIT {
             transaction.executeWithoutResult(status -> {
                 assertTrue(controller.getReadLaterSettings(id).isEnableReminders());
                 Story save = storyRepository.findById(UUID.fromString(id)).orElseThrow();
+                assertTrue(storyInfo(save).getEnableReminders());
                 assertEquals(1, save.getReminderStep());
                 assertEquals(
                     save.getLastRemindedAt().toInstant().plusMillis(5_824_800),

@@ -35,6 +35,7 @@ public class StoryEvent extends Event {
     private Boolean viewed;
     private Boolean read;
     private Boolean satisfied;
+    private Boolean enableReminders;
     private ReadLaterInfo readLater;
     private String summaryNodeName;
     private String summaryFullName;
@@ -76,6 +77,7 @@ public class StoryEvent extends Event {
             viewed = story.isViewed();
             read = story.isRead();
             satisfied = story.isSatisfied();
+            enableReminders = storyInfo.getEnableReminders();
             readLater = storyInfo.getReadLater();
         }
         remoteNodeName = storyInfo.getRemoteNodeName();
@@ -183,6 +185,14 @@ public class StoryEvent extends Event {
 
     public void setSatisfied(Boolean satisfied) {
         this.satisfied = satisfied;
+    }
+
+    public Boolean getEnableReminders() {
+        return enableReminders;
+    }
+
+    public void setEnableReminders(Boolean enableReminders) {
+        this.enableReminders = enableReminders;
     }
 
     public ReadLaterInfo getReadLater() {

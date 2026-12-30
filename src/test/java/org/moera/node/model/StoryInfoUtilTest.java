@@ -86,6 +86,29 @@ class StoryInfoUtilTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void reminderPreferenceIsVisibleOnlyOnThePrivateReadLaterStory(boolean enabled) {
+        Story story = story(StoryType.POSTING_ADDED);
+        story.setFeedName(Feed.READ_LATER);
+        story.setRemindersEnabled(enabled);
+        ObjectMapper mapper = new ObjectMapper();
+
+        var info = StoryInfoUtil.build(story, AccessCheckers.ADMIN, ignored -> null, null);
+        assertEquals(enabled, mapper.valueToTree(info).get("enableReminders").asBoolean());
+        assertEquals(enabled, FeedReferenceUtil.build(story).getEnableReminders());
+        assertEquals(enabled, new StoryAddedEvent(story, true, null).getEnableReminders());
+        assertEquals(enabled, new StoryUpdatedEvent(story, true, null).getEnableReminders());
+        assertNull(StoryInfoUtil.build(story, AccessCheckers.PUBLIC, ignored -> null, null).getEnableReminders());
+        assertNull(new StoryUpdatedEvent(story, false, null).getEnableReminders());
+
+        story.setFeedName(Feed.NEWS);
+        info = StoryInfoUtil.build(story, AccessCheckers.ADMIN, ignored -> null, null);
+        assertFalse(mapper.valueToTree(info).has("enableReminders"));
+        assertFalse(mapper.valueToTree(FeedReferenceUtil.build(story)).has("enableReminders"));
+        assertFalse(mapper.valueToTree(new StoryAddedEvent(story, true, null)).has("enableReminders"));
+    }
+
     @Test
     void explicitStoryPermissionsAlsoControlPublicEvents() {
         Story story = story(StoryType.POSTING_ADDED);

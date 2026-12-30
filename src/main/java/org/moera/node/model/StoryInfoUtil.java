@@ -11,8 +11,9 @@ import org.moera.lib.node.types.StoryOperations;
 import org.moera.lib.node.types.StorySummaryData;
 import org.moera.lib.node.types.principal.AccessChecker;
 import org.moera.lib.node.types.principal.Principal;
-import org.moera.node.media.DirectServeOperations;
+import org.moera.node.data.Feed;
 import org.moera.node.data.Story;
+import org.moera.node.media.DirectServeOperations;
 import org.moera.node.util.Util;
 
 public class StoryInfoUtil {
@@ -30,6 +31,9 @@ public class StoryInfoUtil {
             info.setViewed(story.isViewed());
             info.setRead(story.isRead());
             info.setSatisfied(story.isSatisfied());
+            if (Feed.READ_LATER.equals(story.getFeedName())) {
+                info.setEnableReminders(story.isRemindersEnabled());
+            }
             if (story.getReadLaterSavedAt() != null) {
                 var readLater = new ReadLaterInfo();
                 if (story.getReadLaterStoryId() != null) {

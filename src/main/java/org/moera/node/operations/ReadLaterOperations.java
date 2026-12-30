@@ -14,6 +14,7 @@ import org.moera.node.domain.Domains;
 import org.moera.node.global.RequestCounter;
 import org.moera.node.global.UniversalContext;
 import org.moera.node.liberin.model.StoryDeletedLiberin;
+import org.moera.node.liberin.model.StoryUpdatedLiberin;
 import org.moera.node.option.Options;
 import org.moera.node.util.Transaction;
 import org.moera.node.util.Util;
@@ -54,6 +55,7 @@ public class ReadLaterOperations {
         if (Feed.READ_LATER.equals(story.getFeedName()) && story.isRemindersEnabled() != enabled) {
             story.setRemindersEnabled(enabled);
             ReadLaterSchedule.from(universalContext.getOptions()).schedule(story, Instant.now());
+            universalContext.send(new StoryUpdatedLiberin(story.getId()));
         }
     }
 

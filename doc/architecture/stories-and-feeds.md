@@ -32,7 +32,9 @@ one step. Changing the initial interval or pausing reminders preserves the step.
 
 Each save has a [reminder preference](../../src/main/resources/db/migration/V342__story_reminders_enabled.sql).
 [StoryController](../../src/main/java/org/moera/node/rest/StoryController.java) locks the story while changing that
-preference and recalculating its schedule. Regular reminders require both the save and the node to allow them.
+preference and recalculating its schedule. A change triggers a story update after commit. Only the private
+`read-later` story, its feed reference and its events carry the preference. Regular reminders require both the
+save and the node to allow them.
 
 Each reminder in `news` [records its source](../../src/main/resources/db/migration/V343__read_later_reminder_source.sql)
 and copies the save's publication time. While the save exists, the API returns its ID and current feed moment.
