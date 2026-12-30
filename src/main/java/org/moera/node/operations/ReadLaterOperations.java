@@ -66,15 +66,14 @@ public class ReadLaterOperations {
                 if (options == null) {
                     continue;
                 }
-                UUID nodeId = options.nodeId();
-                universalContext.associate(nodeId);
+                universalContext.associate(options.nodeId());
                 try {
                     var schedule = ReadLaterSchedule.from(options);
-                    scheduleReminders(nodeId, schedule);
-                    updated.put(nodeId, schedule);
+                    scheduleReminders(schedule);
+                    updated.put(universalContext.nodeId(), schedule);
                     boolean more;
                     do {
-                        more = tx.executeWrite(() -> remindBatch(nodeId, schedule));
+                        more = tx.executeWrite(() -> remindBatch(schedule));
                     } while (more);
                 } catch (RuntimeException e) {
                     log.error("Cannot process Read Later reminders for {}", domainName, e);
@@ -84,15 +83,15 @@ public class ReadLaterOperations {
         }
     }
 
-    private void scheduleReminders(UUID nodeId, ReadLaterSchedule schedule) {
+    private void scheduleReminders(ReadLaterSchedule schedule) {
         // Compare effective values so changes to defaults and restarts also trigger a full recalculation.
-        boolean rescheduleAll = !schedule.equals(schedules.get(nodeId));
+        boolean rescheduleAll = !schedule.equals(schedules.get(universalContext.nodeId()));
         Long cursor = Long.MIN_VALUE;
         do {
             long afterMoment = cursor;
             cursor = tx.executeWrite(() -> {
                 List<Story> stories = storyRepository.findReadLaterToSchedule(
-                    nodeId, rescheduleAll, afterMoment, PageRequest.ofSize(BATCH_SIZE)
+                    universalContext.nodeId(), rescheduleAll, afterMoment, PageRequest.ofSize(BATCH_SIZE)
                 );
                 Instant now = Instant.now();
                 stories.forEach(story -> schedule.schedule(story, now));
@@ -101,9 +100,9 @@ public class ReadLaterOperations {
         } while (cursor != null);
     }
 
-    private boolean remindBatch(UUID nodeId, ReadLaterSchedule schedule) {
+    private boolean remindBatch(ReadLaterSchedule schedule) {
         List<Story> stories = storyRepository.findDueReadLaterForUpdate(
-            nodeId, Util.now(), PageRequest.ofSize(BATCH_SIZE)
+            universalContext.nodeId(), Util.now(), PageRequest.ofSize(BATCH_SIZE)
         );
         for (Story story : stories) {
             Instant now = Instant.now();
@@ -113,6 +112,7 @@ public class ReadLaterOperations {
                 continue;
             }
 
+            Integer reminderStep = story.getReminderStep();
             storyOperations.publishReminder(story, expired);
             if (expired) {
                 storyOperations.delete(story);
@@ -120,6 +120,13 @@ public class ReadLaterOperations {
             } else {
                 schedule.recordReminder(story, now);
             }
+            log.info(
+                "Added read-later reminder to news (storyId = {}, publishedAt = {}, reminderStep = {}, deleted = {})",
+                story.getId(),
+                story.getPublishedAt(),
+                reminderStep,
+                expired
+            );
         }
         return stories.size() == BATCH_SIZE;
     }
